@@ -1,0 +1,3191 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ChromaWorld — Incremental World Map Coloring Clicker</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- D3.js & TopoJSON Client (Primary jsDelivr + Backup unpkg) -->
+    <script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/d3@7/dist/d3.min.js'"></script>
+    <script src="https://cdn.jsdelivr.net/npm/topojson-client@3/dist/topojson-client.min.js" onerror="this.onerror=null;this.src='https://unpkg.com/topojson-client@3/dist/topojson-client.min.js'"></script>
+    <!-- Google Font: Inter -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
+    <style>
+        * {
+            font-family: 'Inter', sans-serif;
+            box-sizing: border-box;
+            user-select: none;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        html, body {
+            margin: 0;
+            padding: 0;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            background: radial-gradient(circle at 50% 45%, #0f172a 0%, #060a14 100%);
+            color: #f8fafc;
+        }
+
+        #map-wrapper {
+            width: 100vw;
+            height: 100vh;
+            position: relative;
+            overflow: hidden;
+            cursor: default;
+        }
+
+        #map-wrapper.is-panning {
+            cursor: grabbing !important;
+        }
+
+        svg#world-svg {
+            width: 100%;
+            height: 100%;
+            display: block;
+            touch-action: none;
+        }
+
+        .ocean-sphere {
+            fill: url(#oceanGradient);
+        }
+
+        .graticule {
+            fill: none;
+            stroke: rgba(148, 163, 184, 0.08);
+            stroke-width: 0.5px;
+        }
+
+        .country {
+            fill: #1e293b;
+            stroke: #091022;
+            stroke-width: 0.65px;
+            stroke-linejoin: round;
+            stroke-linecap: round;
+            cursor: pointer;
+            transition: fill 0.28s cubic-bezier(0.22, 1, 0.36, 1), filter 0.2s ease, stroke 0.2s ease;
+        }
+
+        .country:hover {
+            stroke: #f8fafc;
+            stroke-width: 1.25px;
+            filter: brightness(1.18);
+        }
+
+        body.test-free-brush .country {
+            cursor: crosshair;
+        }
+
+        body.test-free-brush .country:hover {
+            stroke: #091022;
+            stroke-width: 0.65px;
+            filter: none;
+        }
+
+        .country-border-overlay {
+            fill: none;
+            stroke: #091022;
+            stroke-width: 0.65px;
+            stroke-linejoin: round;
+            stroke-linecap: round;
+            pointer-events: none;
+        }
+
+        .free-brush-stroke {
+            fill: none;
+            stroke-linecap: round;
+            stroke-linejoin: round;
+            pointer-events: none;
+        }
+
+        .country.highlighted {
+            stroke: #38bdf8;
+            stroke-width: 2px;
+            filter: drop-shadow(0 0 8px rgba(56, 189, 248, 0.85)) brightness(1.25);
+        }
+
+        .country.locked-country {
+            stroke: #facc15 !important;
+            stroke-width: 2px !important;
+            filter: drop-shadow(0 0 10px rgba(250, 204, 21, 0.85));
+        }
+
+        @keyframes countryPop {
+            0% { filter: brightness(1.65) drop-shadow(0 0 12px rgba(255,255,255,0.75)); }
+            100% { filter: brightness(1) drop-shadow(0 0 0 rgba(255,255,255,0)); }
+        }
+
+        .country-pop {
+            animation: countryPop 0.35s ease-out;
+        }
+
+        @keyframes rippleExpand {
+            0% {
+                r: 2;
+                opacity: 0.85;
+                stroke-width: 2.5px;
+            }
+            100% {
+                r: 36;
+                opacity: 0;
+                stroke-width: 0.5px;
+            }
+        }
+
+        .click-ripple {
+            fill: none;
+            pointer-events: none;
+            animation: rippleExpand 0.55s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes scoreFloatUp {
+            0% {
+                opacity: 1;
+                transform: translateY(0px) scale(0.85);
+            }
+            20% {
+                transform: translateY(-8px) scale(1.12);
+            }
+            100% {
+                opacity: 0;
+                transform: translateY(-42px) scale(0.95);
+            }
+        }
+
+        .score-popup {
+            font-weight: 800;
+            font-size: 13px;
+            pointer-events: none;
+            text-anchor: middle;
+            paint-order: stroke;
+            stroke: #060a14;
+            stroke-width: 3px;
+            stroke-linejoin: round;
+            animation: scoreFloatUp 0.8s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+        }
+
+        @keyframes worldClearBanner {
+            0% { opacity: 0; transform: translate(-50%, -50%) scale(0.75); }
+            15% { opacity: 1; transform: translate(-50%, -50%) scale(1.04); }
+            85% { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+            100% { opacity: 0; transform: translate(-50%, -50%) scale(0.95); }
+        }
+
+        .world-clear-anim {
+            animation: worldClearBanner 2.4s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        @keyframes countdownPop {
+            0% { opacity: 0; transform: scale(0.35) rotate(-8deg); }
+            35% { opacity: 1; transform: scale(1.18) rotate(3deg); }
+            75% { opacity: 1; transform: scale(1) rotate(0deg); }
+            100% { opacity: 0; transform: scale(1.45) rotate(0deg); }
+        }
+
+        .countdown-pop-anim {
+            animation: countdownPop 0.85s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+        }
+
+        .glass-panel {
+            background: rgba(15, 23, 42, 0.84);
+            backdrop-filter: blur(14px);
+            -webkit-backdrop-filter: blur(14px);
+            border: 1px solid rgba(148, 163, 184, 0.18);
+            box-shadow: 0 12px 32px -4px rgba(0, 0, 0, 0.6);
+        }
+
+        ::-webkit-scrollbar {
+            width: 5px;
+            height: 5px;
+        }
+        ::-webkit-scrollbar-track {
+            background: transparent;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: rgba(148, 163, 184, 0.25);
+            border-radius: 9999px;
+        }
+
+        .btn-tactile {
+            transition: transform 0.12s ease, background-color 0.15s ease, box-shadow 0.15s ease;
+        }
+        .btn-tactile:active {
+            transform: scale(0.94);
+        }
+    </style>
+</head>
+<body>
+
+    <!-- Loading Overlay -->
+    <div id="loading-overlay" class="fixed inset-0 z-50 flex flex-col items-center justify-center bg-slate-950 transition-opacity duration-500">
+        <div class="w-12 h-12 rounded-2xl bg-gradient-to-tr from-sky-400 via-indigo-500 to-fuchsia-500 animate-spin mb-4 shadow-lg shadow-indigo-500/30"></div>
+        <h2 class="text-lg font-bold tracking-tight text-white">Charting the Globe...</h2>
+        <p class="text-xs text-slate-400 mt-1">Loading interactive country borders</p>
+    </div>
+
+    <!-- World Clear Prestige Celebration Banner -->
+    <div id="world-clear-banner" class="hidden fixed top-1/2 left-1/2 z-50 pointer-events-none glass-panel px-7 py-5 rounded-3xl border-2 border-amber-400/60 text-center shadow-2xl">
+        <div class="text-3xl mb-1">🌍✨🏆✨🌍</div>
+        <h2 class="text-xl sm:text-2xl font-black tracking-tight bg-gradient-to-r from-amber-300 via-pink-400 to-sky-400 bg-clip-text text-transparent">
+            WORLD CLEARED!
+        </h2>
+        <p id="world-clear-sub" class="text-xs sm:text-sm font-semibold text-slate-200 mt-1">
+            Resetting globe to gray • Prestige Multiplier +1!
+        </p>
+    </div>
+
+    <!-- Custom In-App Confirmation Modal (Replaces browser confirm/alert) -->
+    <div id="reset-confirm-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 backdrop-blur-sm p-4">
+        <div class="glass-panel rounded-3xl p-6 max-w-sm w-full border border-rose-500/40 text-center shadow-2xl">
+            <div class="w-12 h-12 rounded-2xl bg-rose-500/20 border border-rose-500/40 text-rose-400 flex items-center justify-center text-2xl mx-auto mb-3">
+                ⚠️
+            </div>
+            <h3 id="reset-modal-title" class="text-base font-extrabold text-white">Reset Progress?</h3>
+            <p id="reset-modal-desc" class="text-xs text-slate-300 mt-1.5 leading-relaxed">
+                This will reset your progress for this mode only.
+            </p>
+            <div class="flex items-center justify-center gap-2.5 mt-5">
+                <button id="btn-cancel-reset" class="btn-tactile flex-1 py-2 px-3 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-semibold border border-slate-700">
+                    Cancel
+                </button>
+                <button id="btn-confirm-reset" class="btn-tactile flex-1 py-2 px-3 rounded-xl bg-gradient-to-r from-rose-600 to-red-600 hover:from-rose-500 hover:to-red-500 text-white text-xs font-bold shadow-lg shadow-rose-500/25">
+                    Yes, Reset
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Interactive Map Viewport -->
+    <div id="map-wrapper">
+        <svg id="world-svg"></svg>
+    </div>
+
+    <!-- Top Header & Live Incremental Stats HUD -->
+    <header id="game-header" class="fixed top-3 left-3 right-3 z-20 flex flex-wrap items-start justify-between gap-2 pointer-events-none transition-opacity duration-200">
+        <!-- Brand, Score Counter & Next Powerup Progress -->
+        <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-col gap-2 pointer-events-auto min-w-[240px] sm:min-w-[290px]">
+            <div class="flex items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5">
+                    <div class="w-9 h-9 rounded-xl bg-gradient-to-br from-cyan-400 via-blue-500 to-purple-600 flex items-center justify-center text-white font-black text-base shadow-md">
+                        🌍
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-1.5">
+                            <h1 class="text-sm sm:text-base font-extrabold tracking-tight text-white leading-tight">ChromaWorld</h1>
+                            <span id="prestige-badge" class="hidden px-1.5 py-0.5 rounded-md bg-amber-500/20 border border-amber-400/40 text-amber-300 text-[10px] font-extrabold">
+                                ★ Prestige x1
+                            </span>
+                        </div>
+                        <p class="text-[11px] text-slate-400 leading-tight">Click countries to score &amp; unlock perks</p>
+                    </div>
+                </div>
+
+                <!-- Main Click Score Counter -->
+                <div class="text-right">
+                    <div id="score-counter" class="text-xl sm:text-2xl font-black tabular-nums bg-gradient-to-r from-sky-300 via-indigo-300 to-fuchsia-300 bg-clip-text text-transparent leading-none">
+                        0
+                    </div>
+                    <div id="click-power-label" class="text-[10px] font-bold text-emerald-400 mt-0.5">
+                        +1 / click
+                    </div>
+                </div>
+            </div>
+
+            <!-- Next Milestone Progress Bar -->
+            <div class="w-full">
+                <div class="flex items-center justify-between text-[10px] font-semibold mb-1">
+                    <span id="next-tier-label" class="text-slate-300 truncate">Next (100): 💦 Splash Brush</span>
+                    <span id="next-tier-numbers" class="text-sky-400 tabular-nums ml-2">0 / 100</span>
+                </div>
+                <div class="w-full h-2 bg-slate-900/90 rounded-full overflow-hidden border border-slate-700/60">
+                    <div id="milestone-progress-bar" class="h-full bg-gradient-to-r from-sky-400 via-indigo-500 to-fuchsia-500 transition-all duration-200" style="width: 0%;"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- World Coloring Progress, Country Search & Audio -->
+        <div class="flex items-center gap-2 pointer-events-auto flex-wrap">
+            <!-- World Colored Progress Meter (Resets to gray at 100%) -->
+            <div class="glass-panel rounded-2xl px-3 py-2 flex items-center gap-2.5 text-xs">
+                <div class="flex flex-col">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-[10px] uppercase tracking-wider text-slate-400 font-semibold">World Colored</span>
+                        <span id="stat-percent" class="text-[11px] font-extrabold text-amber-300 tabular-nums">0%</span>
+                    </div>
+                    <div class="flex items-center gap-2 mt-1">
+                        <div class="w-20 sm:w-24 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700/60">
+                            <div id="world-progress-bar" class="h-full bg-gradient-to-r from-emerald-400 to-amber-400 transition-all duration-200" style="width: 0%;"></div>
+                        </div>
+                        <span id="stat-colored" class="font-bold text-slate-200 tabular-nums text-[11px]">0/0</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Search Country -->
+            <div class="relative">
+                <div class="glass-panel rounded-2xl px-3 py-2 flex items-center gap-2">
+                    <svg class="w-3.5 h-3.5 text-slate-400 shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M21 21l-4.35-4.35m0 0A7.5 7.5 0 1010.5 18a7.5 7.5 0 006.15-3.35z"/>
+                    </svg>
+                    <input id="country-search" type="text" placeholder="Find country..." autocomplete="off"
+                        class="bg-transparent text-xs text-white placeholder-slate-400 focus:outline-none w-24 sm:w-32" />
+                </div>
+                <div id="search-results" class="hidden absolute right-0 mt-1.5 w-56 max-h-60 overflow-y-auto glass-panel rounded-2xl p-1.5 z-30"></div>
+            </div>
+
+            <!-- Sound Toggle -->
+            <button id="btn-sound" title="Toggle Sound Effects" class="btn-tactile glass-panel rounded-2xl p-2.5 text-slate-200 hover:text-white">
+                <span id="sound-icon" class="text-sm leading-none">🔊</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Active Country Hover / Click HUD Card (Lowered cleanly below top HUD) -->
+    <div id="country-hud" class="fixed top-48 sm:top-44 lg:top-36 left-3 z-20 glass-panel rounded-2xl px-3.5 py-2.5 pointer-events-none opacity-0 translate-y-1 transition-all duration-200 max-w-xs">
+        <div class="flex items-center gap-2.5">
+            <div id="hud-flag" class="w-7 h-5 rounded overflow-hidden bg-slate-800 border border-white/20 flex items-center justify-center shrink-0">
+                <span class="text-xs">🌍</span>
+            </div>
+            <div class="min-w-0">
+                <div id="hud-name" class="text-xs sm:text-sm font-bold text-white truncate">Hover a country</div>
+                <div class="flex items-center gap-2 mt-0.5">
+                    <span id="hud-swatch" class="w-2.5 h-2.5 rounded-full border border-white/30 bg-slate-700 inline-block"></span>
+                    <span id="hud-color-label" class="text-[11px] font-mono text-slate-300">Uncolored</span>
+                    <span id="hud-clicks" class="text-[10px] px-1.5 py-0.2 rounded-md bg-slate-800 text-slate-300 font-semibold">0 clicks</span>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <!-- Right Side Zoom Controls & Mode Switcher -->
+    <div class="fixed right-3 top-1/2 -translate-y-1/2 z-20 flex flex-col items-end gap-2">
+        <!-- Free Mode / Back to Game Toggle Button -->
+        <button id="btn-toggle-test-mode" title="Switch between Incremental Game and Clean Sandbox Paintbrush" class="btn-tactile glass-panel px-3 py-2 rounded-2xl text-xs font-extrabold text-sky-300 hover:text-white border border-sky-400/35 flex items-center gap-1.5 shadow-lg">
+            <span id="test-mode-icon">🎨</span>
+            <span id="test-mode-label">Free Mode</span>
+        </button>
+
+        <!-- Quiz Mode Dropdown Wrapper -->
+        <div class="relative flex flex-col items-end">
+            <button id="btn-toggle-quiz-menu" title="Challenge your world geography knowledge" class="btn-tactile glass-panel px-3 py-2 rounded-2xl text-xs font-extrabold text-amber-300 hover:text-white border border-amber-400/40 flex items-center gap-1.5 shadow-lg">
+                <span>🧠</span>
+                <span>Quiz Mode</span>
+            </button>
+            <!-- Vertical 3 Quiz Options -->
+            <div id="quiz-submenu" class="hidden mt-1.5 flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl border border-amber-400/35 min-w-[148px] shadow-2xl">
+                <button data-quiz="capital" class="quiz-option-btn btn-tactile w-full text-left px-3 py-2 rounded-xl bg-slate-800/85 hover:bg-amber-500/25 text-xs font-bold text-slate-100 hover:text-amber-200 flex items-center gap-2 transition-colors">
+                    <span>🏛️</span> <span>Capital quiz</span>
+                </button>
+                <button data-quiz="outline" class="quiz-option-btn btn-tactile w-full text-left px-3 py-2 rounded-xl bg-slate-800/85 hover:bg-amber-500/25 text-xs font-bold text-slate-100 hover:text-amber-200 flex items-center gap-2 transition-colors">
+                    <span>🗺️</span> <span>Outline quiz</span>
+                </button>
+                <button data-quiz="flag" class="quiz-option-btn btn-tactile w-full text-left px-3 py-2 rounded-xl bg-slate-800/85 hover:bg-amber-500/25 text-xs font-bold text-slate-100 hover:text-amber-200 flex items-center gap-2 transition-colors">
+                    <span>🚩</span> <span>Flag quiz</span>
+                </button>
+            </div>
+        </div>
+
+        <div class="flex flex-col gap-1.5 glass-panel p-1.5 rounded-2xl">
+            <button id="btn-zoom-in" title="Zoom In" class="btn-tactile w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 font-bold text-lg flex items-center justify-center">+</button>
+            <button id="btn-zoom-out" title="Zoom Out" class="btn-tactile w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-100 font-bold text-lg flex items-center justify-center">−</button>
+            <div class="h-px bg-slate-700/60 mx-1"></div>
+            <button id="btn-reset-view" title="Reset Map View" class="btn-tactile w-9 h-9 rounded-xl bg-slate-800/80 hover:bg-slate-700 text-slate-200 text-xs font-semibold flex items-center justify-center">
+                <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                    <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 8V4m0 0h4M4 4l5 5m11-1V4m0 0h-4m4 0l-5 5M4 16v4m0 0h4m-4 0l5-5m11 5l-5-5m5 5v-4m0 4h-4"/>
+                </svg>
+            </button>
+        </div>
+    </div>
+
+    <!-- Notification Toast -->
+    <div id="toast" class="fixed top-24 left-1/2 -translate-x-1/2 z-40 glass-panel px-4 py-2 rounded-full text-xs font-semibold text-sky-300 pointer-events-none opacity-0 -translate-y-2 transition-all duration-300 shadow-xl">
+        Milestone unlocked!
+    </div>
+
+    <!-- Quiz Mode: Big Yellow "Start Game" Square Overlay -->
+    <div id="quiz-start-overlay" class="hidden fixed inset-0 z-30 flex items-center justify-center pointer-events-none p-4">
+        <div class="pointer-events-auto flex flex-col items-center gap-4">
+            <div id="quiz-mode-badge" class="glass-panel px-4 py-1.5 rounded-full text-xs font-extrabold uppercase tracking-wider text-amber-300 border border-amber-400/40">
+                🏛️ Capital Quiz
+            </div>
+            <button id="btn-quiz-start" class="btn-tactile w-56 h-56 sm:w-64 sm:h-64 rounded-3xl bg-gradient-to-br from-yellow-300 via-amber-400 to-yellow-500 hover:from-yellow-200 hover:to-amber-400 text-slate-950 font-black text-3xl sm:text-4xl tracking-tight shadow-[0_20px_60px_rgba(250,204,21,0.45)] border-4 border-yellow-100/80 flex flex-col items-center justify-center gap-2 cursor-pointer">
+                <span>Start Game</span>
+                <span id="quiz-start-sub" class="text-xs font-extrabold uppercase tracking-widest text-slate-900/80">177 Capitals</span>
+            </button>
+        </div>
+    </div>
+
+    <!-- Quiz Mode: Playful 3-2-1 Yellow Countdown Overlay -->
+    <div id="quiz-countdown-overlay" class="hidden fixed inset-0 z-40 flex items-center justify-center pointer-events-none">
+        <div id="quiz-countdown-number" class="text-8xl sm:text-9xl font-black text-yellow-300 drop-shadow-[0_10px_35px_rgba(250,204,21,0.75)] select-none" style="-webkit-text-stroke: 3px #422006;">
+            3
+        </div>
+    </div>
+
+    <!-- Quiz Mode: Left Prompt Card (Capital Prompt + 20s Blue Line Timer + 10s Hint Button) -->
+    <div id="quiz-prompt-box" class="hidden fixed left-4 top-1/2 -translate-y-1/2 z-30 w-72 sm:w-80 rounded-2xl bg-slate-800/95 backdrop-blur-md border border-slate-600/80 shadow-2xl overflow-hidden">
+        <div class="p-4 pb-3">
+            <div class="flex items-center justify-between text-[11px] font-bold text-slate-400 mb-1.5">
+                <span id="quiz-progress-label">Question 1 / 177</span>
+                <span class="flex items-center gap-2">
+                    <span class="text-emerald-400">✓ <span id="quiz-live-correct">0</span></span>
+                    <span class="text-rose-400">✗ <span id="quiz-live-wrong">0</span></span>
+                </span>
+            </div>
+
+            <div class="text-[10px] uppercase tracking-wider font-extrabold text-amber-300 mb-1">
+                Find the country of capital:
+            </div>
+
+            <div class="flex items-center justify-between gap-2 min-h-[36px]">
+                <div id="quiz-prompt-text" class="text-lg sm:text-xl font-black text-white leading-snug">
+                    Paris
+                </div>
+                <!-- Flag Hint Reveal Container -->
+                <div id="quiz-flag-hint-display" class="hidden shrink-0 rounded-md overflow-hidden border border-white/30 shadow-md"></div>
+            </div>
+
+            <div class="flex items-center justify-between mt-3">
+                <span id="quiz-timer-seconds" class="text-xs font-mono font-bold text-sky-300">20.0s</span>
+                <!-- Little Question Mark Hint Button (Appears at 10 seconds remaining) -->
+                <button id="btn-quiz-hint" title="Show country flag hint" class="hidden btn-tactile w-7 h-7 rounded-full bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm flex items-center justify-center shadow-lg shadow-amber-400/30">
+                    ?
+                </button>
+            </div>
+        </div>
+
+        <!-- Blue Line Timer Going Right-to-Left (20 seconds) -->
+        <div class="w-full h-2 bg-slate-950/90 flex justify-end">
+            <div id="quiz-timer-bar" class="h-full bg-gradient-to-l from-sky-400 via-blue-500 to-cyan-300" style="width: 100%;"></div>
+        </div>
+    </div>
+
+    <!-- Quiz Mode: End-of-Session Summary Modal -->
+    <div id="quiz-summary-modal" class="hidden fixed inset-0 z-50 flex items-center justify-center bg-slate-950/80 backdrop-blur-sm p-4">
+        <div class="glass-panel rounded-3xl p-6 sm:p-7 max-w-md w-full border-2 border-amber-400/50 text-center shadow-2xl">
+            <div class="text-4xl mb-2">🏆</div>
+            <h2 id="quiz-summary-title" class="text-xl sm:text-2xl font-black text-white">Capital Quiz Complete!</h2>
+            <p class="text-xs text-slate-400 mt-1">Here is how you performed across the globe</p>
+
+            <div class="grid grid-cols-2 gap-2.5 mt-5 text-left">
+                <div class="bg-slate-900/85 border border-emerald-500/30 rounded-2xl p-3">
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Correct</div>
+                    <div id="sum-correct" class="text-xl font-black text-emerald-400 mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-900/85 border border-rose-500/30 rounded-2xl p-3">
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Incorrect</div>
+                    <div id="sum-incorrect" class="text-xl font-black text-rose-400 mt-0.5">0</div>
+                </div>
+                <div class="bg-slate-900/85 border border-sky-500/30 rounded-2xl p-3">
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Average Speed</div>
+                    <div id="sum-avg-speed" class="text-xl font-black text-sky-300 mt-0.5">0.0s</div>
+                </div>
+                <div class="bg-slate-900/85 border border-amber-500/30 rounded-2xl p-3">
+                    <div class="text-[10px] uppercase font-bold text-slate-400">Help Needed</div>
+                    <div id="sum-hints" class="text-xl font-black text-amber-300 mt-0.5">0</div>
+                </div>
+                <div class="col-span-2 bg-slate-900/85 border border-indigo-500/30 rounded-2xl p-3 flex items-center justify-between">
+                    <span class="text-xs font-bold uppercase text-slate-400">Total Time Elapsed</span>
+                    <span id="sum-elapsed" class="text-lg font-black text-indigo-300">0:00</span>
+                </div>
+            </div>
+
+            <div class="flex items-center gap-2.5 mt-6">
+                <button id="btn-quiz-play-again" class="btn-tactile flex-1 py-2.5 px-4 rounded-xl bg-gradient-to-r from-yellow-400 to-amber-500 hover:from-yellow-300 hover:to-amber-400 text-slate-950 text-xs font-black shadow-lg">
+                    Play Again
+                </button>
+                <button id="btn-quiz-exit-summary" class="btn-tactile flex-1 py-2.5 px-4 rounded-xl bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-bold border border-slate-700">
+                    Back to Game
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Clean Minimal Sandbox Paintbrush Bar (Visible ONLY in Free Mode) -->
+    <div id="test-mode-toolbar" class="hidden fixed bottom-4 left-1/2 -translate-x-1/2 z-20 glass-panel rounded-2xl px-3.5 py-2.5 flex items-center gap-2 max-w-[96vw] overflow-x-auto">
+        <!-- Tool Mode Toggle: Country Fill vs Free Brush -->
+        <div class="flex bg-slate-900/90 p-0.5 rounded-xl border border-slate-800 shrink-0">
+            <button id="btn-test-country-fill" title="Click individual countries to fill them" class="btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-sky-500 text-white shadow">
+                <span>🗺️</span> <span class="hidden md:inline">Country Fill</span>
+            </button>
+            <button id="btn-test-free-brush" title="Paint freely inside land masses" class="btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-400 hover:text-white">
+                <span>🎨</span> <span>Free Brush</span>
+            </button>
+            <button id="btn-test-country-selector" title="Select a country and paint strictly inside its borders" class="btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-400 hover:text-white">
+                <span>🎯</span> <span>Country Selecter</span>
+            </button>
+        </div>
+
+        <!-- Locked Country Status Badge (Visible in Country Selecter mode) -->
+        <div id="country-selector-status" class="hidden flex items-center gap-1.5 bg-amber-500/15 px-2.5 py-1 rounded-xl border border-amber-400/40 text-xs font-bold text-amber-200 shrink-0">
+            <span id="locked-country-label" class="flex items-center gap-1.5">🎯 Click a country to lock</span>
+            <button id="btn-unlock-country" title="Pick a different country" class="hidden ml-1 px-1.5 py-0.5 rounded bg-amber-500/30 hover:bg-amber-500/50 text-[10px] text-white">
+                Change
+            </button>
+        </div>
+
+        <!-- Brush Size & Ignore Borders Controls (Visible when Free Brush is active) -->
+        <div id="free-brush-controls" class="hidden flex items-center gap-2 shrink-0">
+            <div class="flex items-center gap-1.5 bg-slate-900/80 px-2 py-1 rounded-xl border border-slate-800">
+                <span class="text-[10px] font-bold text-slate-400">Size</span>
+                <input id="test-brush-size" type="range" min="2" max="36" value="10" class="w-14 sm:w-16 accent-sky-400 cursor-pointer" />
+                <span id="test-brush-size-label" class="text-[10px] font-mono text-slate-300 w-5 text-right">10</span>
+            </div>
+
+            <button id="btn-ignore-borders" title="Toggle whether Free Brush paints above or beneath country borders" class="btn-tactile px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-600/60 text-xs font-semibold flex items-center gap-1 shrink-0">
+                <span>🔲</span> <span>Ignore Borders</span>
+            </button>
+        </div>
+
+        <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+
+        <div id="test-swatch-list" class="flex items-center gap-1.5 shrink-0"></div>
+        <div class="h-5 w-px bg-slate-700 mx-0.5 shrink-0"></div>
+        <label title="Custom Color Picker" class="relative w-6 h-6 rounded-full overflow-hidden border-2 border-white/40 cursor-pointer shrink-0">
+            <input id="test-custom-color-input" type="color" value="#38bdf8" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
+            <span id="test-custom-color-preview" class="block w-full h-full" style="background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);"></span>
+        </label>
+        <button id="btn-test-eraser" title="Eraser (Click a country in Country Fill mode to turn it back to gray)" class="btn-tactile px-2.5 py-1 rounded-xl bg-slate-800/90 hover:bg-slate-700 text-slate-300 border border-slate-600/60 text-xs font-semibold flex items-center gap-1 shrink-0">
+            <span>🧽</span> <span class="hidden sm:inline">Eraser</span>
+        </button>
+        <button id="btn-test-undo" title="Undo last Free Brush stroke (Ctrl+Z)" class="btn-tactile px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1 shrink-0">
+            <span>↩️</span> <span class="hidden sm:inline">Undo</span>
+        </button>
+        <button id="btn-export" title="Export high-res PNG snapshot of your Free Mode map" class="btn-tactile px-2.5 py-1 rounded-xl bg-sky-500/15 hover:bg-sky-500/25 text-sky-300 border border-sky-500/30 text-xs font-semibold flex items-center gap-1 shrink-0">
+            <span>📸</span> <span class="hidden sm:inline">Export PNG</span>
+        </button>
+        <button id="btn-test-reset-progress" title="Reset Free Mode Sandbox Progress Only" class="btn-tactile px-2.5 py-1 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 border border-rose-500/40 text-xs font-bold shrink-0">
+            Reset progress
+        </button>
+    </div>
+
+    <!-- Bottom Control Bar: Unlocked Powerups, Mode Toggle, Swatches & Map Actions -->
+    <footer id="game-footer" class="fixed bottom-3 left-3 right-3 z-20 flex flex-col items-center gap-2 pointer-events-none transition-opacity duration-200">
+
+        <!-- Unlocked Powerups & Active Skills Dock -->
+        <div id="powerups-dock" class="glass-panel rounded-2xl px-3 py-1.5 flex items-center gap-2 pointer-events-auto flex-wrap justify-center max-w-full">
+            <span class="text-[10px] font-bold uppercase tracking-wider text-slate-400">Powerups:</span>
+            <div id="powerup-badges" class="flex items-center gap-1.5 flex-wrap justify-center">
+                <span class="text-[11px] text-slate-400">Reach <strong class="text-sky-400">100 score</strong> to unlock Splash Brush!</span>
+            </div>
+            <!-- Active Meteor Paint Bomb Button (Unlocks at 10,000 score) -->
+            <button id="btn-meteor-bomb" class="hidden btn-tactile px-2.5 py-1 rounded-xl bg-gradient-to-r from-amber-500 to-rose-600 text-white text-xs font-bold shadow-lg shadow-rose-500/30 flex items-center gap-1.5 border border-amber-300/40">
+                <span>☄️</span>
+                <span id="meteor-label">Meteor Paint Bomb</span>
+            </button>
+        </div>
+
+        <!-- Custom Brush Swatch Bar (Visible only in Brush Mode) -->
+        <div id="brush-palette-bar" class="hidden glass-panel rounded-2xl px-3 py-2 flex items-center gap-2 pointer-events-auto max-w-full overflow-x-auto">
+            <span class="text-[11px] font-semibold text-slate-400 whitespace-nowrap mr-1">Brush:</span>
+            <div id="swatch-list" class="flex items-center gap-1.5"></div>
+            <div class="h-5 w-px bg-slate-700 mx-1"></div>
+            <label title="Custom Color Picker" class="relative w-6 h-6 rounded-full overflow-hidden border-2 border-white/40 cursor-pointer shrink-0">
+                <input id="custom-color-input" type="color" value="#38bdf8" class="opacity-0 absolute inset-0 w-full h-full cursor-pointer">
+                <span id="custom-color-preview" class="block w-full h-full" style="background: conic-gradient(red, yellow, lime, aqua, blue, magenta, red);"></span>
+            </label>
+        </div>
+
+        <!-- Main Dock -->
+        <div class="glass-panel rounded-2xl p-1.5 flex flex-wrap items-center justify-center gap-1.5 pointer-events-auto max-w-full">
+            <!-- Mode Switcher -->
+            <div class="flex bg-slate-900/90 p-1 rounded-xl border border-slate-800">
+                <button id="mode-cycle" class="btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow">
+                    <span>🎲</span> <span>New Color Every Click</span>
+                </button>
+                <button id="mode-brush" class="btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-400 hover:text-white">
+                    <span>🖌️</span> <span>Paint Brush</span>
+                </button>
+            </div>
+
+            <div class="hidden sm:block h-6 w-px bg-slate-700/70 mx-0.5"></div>
+
+            <!-- Action & Save File Buttons -->
+            <div class="flex items-center gap-1.5 flex-wrap justify-center">
+                <button id="btn-save-file" title="Download backup JSON save file" class="btn-tactile px-2.5 py-1.5 rounded-xl bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold flex items-center gap-1">
+                    <span>💾</span> <span>Save File</span>
+                </button>
+
+                <button id="btn-load-file" title="Load backup JSON save file" class="btn-tactile px-2.5 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 text-amber-300 border border-amber-500/30 text-xs font-semibold flex items-center gap-1">
+                    <span>📂</span> <span>Load Save</span>
+                </button>
+                <input id="input-load-file" type="file" accept=".json,application/json" class="hidden" />
+
+                <button id="btn-clear" class="btn-tactile px-2.5 py-1.5 rounded-xl bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 text-xs font-semibold flex items-center gap-1">
+                    <span>🧹</span> <span>Reset Colors</span>
+                </button>
+
+                <button id="btn-game-reset-progress" title="Reset Normal Game Clicks, Abilities & Colors (Keeps Free Mode)" class="btn-tactile px-2.5 py-1.5 rounded-xl bg-rose-600/25 hover:bg-rose-600/40 text-rose-200 border border-rose-500/45 text-xs font-bold flex items-center gap-1">
+                    <span>🔄</span> <span>Reset progress</span>
+                </button>
+            </div>
+        </div>
+    </footer>
+
+    <script>
+        // ============================================================
+        // ChromaWorld — Interactive World Map Coloring Clicker & Sandbox
+        // ============================================================
+
+        const SAVE_STORAGE_KEY = 'chromaworld_clicker_save_v1';
+        const TEST_SAVE_STORAGE_KEY = 'chromaworld_test_sandbox_v1';
+        const TEST_STROKES_STORAGE_KEY = 'chromaworld_test_strokes_v1';
+
+        // --- 1. Synthesized Web Audio Sound Effects ---
+        class SoundFX {
+            constructor() {
+                this.ctx = null;
+                this.enabled = true;
+            }
+            init() {
+                if (!this.ctx) {
+                    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+                    if (AudioCtx) this.ctx = new AudioCtx();
+                }
+                if (this.ctx && this.ctx.state === 'suspended') {
+                    this.ctx.resume();
+                }
+            }
+            playPop(pitchOffset = 0) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sine';
+                const baseFreq = 340 + (pitchOffset % 14) * 38;
+                osc.frequency.setValueAtTime(baseFreq, now);
+                osc.frequency.exponentialRampToValueAtTime(baseFreq * 1.45, now + 0.08);
+                gain.gain.setValueAtTime(0.11, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.11);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.12);
+            }
+            playPowerupUnlock() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const notes = [523.25, 659.25, 783.99, 1046.5];
+                notes.forEach((freq, i) => {
+                    const now = this.ctx.currentTime + i * 0.07;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'triangle';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.14, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.26);
+                });
+            }
+            playWorldClear() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const notes = [440, 554.37, 659.25, 880, 1108.73, 1318.51];
+                notes.forEach((freq, i) => {
+                    const now = this.ctx.currentTime + i * 0.08;
+                    const osc = this.ctx.createOscillator();
+                    const gain = this.ctx.createGain();
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(freq, now);
+                    gain.gain.setValueAtTime(0.16, now);
+                    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.45);
+                    osc.connect(gain);
+                    gain.connect(this.ctx.destination);
+                    osc.start(now);
+                    osc.stop(now + 0.46);
+                });
+            }
+            playCountdownBeep(num) {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'triangle';
+                const freqMap = { 3: 440, 2: 554.37, 1: 659.25 };
+                osc.frequency.setValueAtTime(freqMap[num] || 523.25, now);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+            playBuzz() {
+                if (!this.enabled) return;
+                this.init();
+                if (!this.ctx) return;
+                const now = this.ctx.currentTime;
+                const osc = this.ctx.createOscillator();
+                const gain = this.ctx.createGain();
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(145, now);
+                osc.frequency.linearRampToValueAtTime(105, now + 0.26);
+                gain.gain.setValueAtTime(0.16, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+                osc.connect(gain);
+                gain.connect(this.ctx.destination);
+                osc.start(now);
+                osc.stop(now + 0.3);
+            }
+        }
+        const sfx = new SoundFX();
+
+        // --- 1B. Deterministic 5-Song Calm Background Music Playlist (Zero Copyright, Fixed Sequence) ---
+        class CalmPlaylistPlayer {
+            constructor(soundFxRef) {
+                this.sfx = soundFxRef;
+                this.isPlaying = false;
+                this.trackIndex = 0; // Always starts at Track 0 on every page load
+                this.stepIndex = 0;
+                this.stepTimer = null;
+                this.masterGain = null;
+                this.volume = 0.45;
+                this.autoStarted = false;
+
+                // Fixed 5-song sequence: always plays in exact order 1 -> 2 -> 3 -> 4 -> 5 -> repeat
+                this.tracks = [
+                    {
+                        title: '1. Orbital Dawn',
+                        tempoMs: 1950,
+                        wave: 'sine',
+                        chords: [
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [220.00, 261.63, 329.63, 392.00], // Am7
+                            [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                            [196.00, 246.94, 293.66, 392.00]  // G6
+                        ],
+                        melody: [523.25, 659.25, 587.33, 493.88, 523.25, 392.00, 440.00, 392.00]
+                    },
+                    {
+                        title: '2. Quiet Cartographer',
+                        tempoMs: 2100,
+                        wave: 'triangle',
+                        chords: [
+                            [293.66, 349.23, 440.00, 523.25], // Dm7
+                            [196.00, 246.94, 293.66, 349.23], // G7
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [220.00, 261.63, 329.63, 440.00]  // Am
+                        ],
+                        melody: [659.25, 587.33, 523.25, 440.00, 493.88, 523.25, 587.33, 523.25]
+                    },
+                    {
+                        title: '3. Mist Over Continents',
+                        tempoMs: 2250,
+                        wave: 'sine',
+                        chords: [
+                            [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                            [164.81, 196.00, 246.94, 293.66], // Em7
+                            [146.83, 174.61, 220.00, 261.63], // Dm7
+                            [130.81, 196.00, 246.94, 293.66]  // Cmaj9
+                        ],
+                        melody: [440.00, 523.25, 493.88, 392.00, 349.23, 392.00, 440.00, 329.63]
+                    },
+                    {
+                        title: '4. Midnight Meridian',
+                        tempoMs: 2050,
+                        wave: 'sine',
+                        chords: [
+                            [220.00, 261.63, 329.63, 392.00], // Am7
+                            [174.61, 220.00, 261.63, 329.63], // Fmaj7
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [164.81, 207.65, 246.94, 329.63]  // E7sus/E
+                        ],
+                        melody: [659.25, 783.99, 659.25, 587.33, 523.25, 493.88, 440.00, 493.88]
+                    },
+                    {
+                        title: '5. Horizon Reprise',
+                        tempoMs: 2000,
+                        wave: 'triangle',
+                        chords: [
+                            [261.63, 329.63, 392.00, 493.88], // Cmaj7
+                            [196.00, 246.94, 293.66, 392.00], // G6
+                            [220.00, 261.63, 329.63, 392.00], // Am7
+                            [174.61, 220.00, 261.63, 392.00]  // Fmaj9
+                        ],
+                        melody: [783.99, 659.25, 587.33, 523.25, 587.33, 659.25, 523.25, 523.25]
+                    }
+                ];
+            }
+
+            ensureAudioGraph() {
+                this.sfx.init();
+                if (!this.sfx.ctx) return false;
+                if (!this.masterGain) {
+                    this.masterGain = this.sfx.ctx.createGain();
+                    this.masterGain.gain.setValueAtTime(this.volume * 0.22, this.sfx.ctx.currentTime);
+                    this.masterGain.connect(this.sfx.ctx.destination);
+                }
+                return true;
+            }
+
+            setVolume(val0to100) {
+                this.volume = Math.max(0, Math.min(1, val0to100 / 100));
+                if (this.masterGain && this.sfx.ctx) {
+                    this.masterGain.gain.setTargetAtTime(this.volume * 0.22, this.sfx.ctx.currentTime, 0.05);
+                }
+            }
+
+            playStep() {
+                if (!this.isPlaying) return;
+                if (!this.ensureAudioGraph()) return;
+
+                const ctx = this.sfx.ctx;
+                const now = ctx.currentTime;
+                const track = this.tracks[this.trackIndex];
+                const durSec = (track.tempoMs / 1000) * 1.18;
+
+                // 1. Warm pad chord every 2 steps
+                if (this.stepIndex % 2 === 0) {
+                    const chordIdx = Math.floor(this.stepIndex / 2) % track.chords.length;
+                    const chord = track.chords[chordIdx];
+                    chord.forEach(freq => {
+                        const osc = ctx.createOscillator();
+                        const gain = ctx.createGain();
+                        osc.type = track.wave;
+                        osc.frequency.setValueAtTime(freq, now);
+
+                        const chordDur = durSec * 1.95;
+                        gain.gain.setValueAtTime(0.0001, now);
+                        gain.gain.linearRampToValueAtTime(0.16, now + 0.35);
+                        gain.gain.exponentialRampToValueAtTime(0.0008, now + chordDur);
+
+                        osc.connect(gain);
+                        gain.connect(this.masterGain);
+                        osc.start(now);
+                        osc.stop(now + chordDur + 0.05);
+                    });
+                }
+
+                // 2. Gentle bell/piano melody note on every step
+                const noteFreq = track.melody[this.stepIndex % track.melody.length];
+                if (noteFreq) {
+                    const mOsc = ctx.createOscillator();
+                    const mGain = ctx.createGain();
+                    mOsc.type = 'sine';
+                    mOsc.frequency.setValueAtTime(noteFreq, now + 0.06);
+
+                    mGain.gain.setValueAtTime(0.0001, now + 0.06);
+                    mGain.gain.linearRampToValueAtTime(0.19, now + 0.14);
+                    mGain.gain.exponentialRampToValueAtTime(0.0008, now + durSec * 0.92);
+
+                    mOsc.connect(mGain);
+                    mGain.connect(this.masterGain);
+                    mOsc.start(now + 0.06);
+                    mOsc.stop(now + durSec);
+                }
+
+                this.stepIndex += 1;
+                // Each track runs for 16 steps (~32 seconds), then advances in fixed order 1 -> 2 -> 3 -> 4 -> 5 -> 1
+                if (this.stepIndex >= 16) {
+                    this.stepIndex = 0;
+                    this.trackIndex = (this.trackIndex + 1) % this.tracks.length;
+                    clearInterval(this.stepTimer);
+                    this.stepTimer = setInterval(() => this.playStep(), this.tracks[this.trackIndex].tempoMs);
+                }
+            }
+
+            start() {
+                if (this.isPlaying) return;
+                if (!this.ensureAudioGraph()) return;
+                this.isPlaying = true;
+                this.playStep();
+                this.stepTimer = setInterval(() => this.playStep(), this.tracks[this.trackIndex].tempoMs);
+            }
+
+            pause() {
+                this.isPlaying = false;
+                if (this.stepTimer) {
+                    clearInterval(this.stepTimer);
+                    this.stepTimer = null;
+                }
+            }
+        }
+        const bgMusic = new CalmPlaylistPlayer(sfx);
+
+        // --- 2. Vibrant Color Generator & Curated Swatches ---
+        let hueSeed = Math.floor(Math.random() * 360);
+        const GOLDEN_ANGLE = 137.508;
+
+        function nextVibrantColor() {
+            hueSeed = (hueSeed + GOLDEN_ANGLE) % 360;
+            const saturation = 74 + Math.floor(Math.random() * 16); // 74% - 90%
+            const lightness = 52 + Math.floor(Math.random() * 10);  // 52% - 62%
+            return d3.hsl(hueSeed, saturation / 100, lightness / 100).formatHex();
+        }
+
+        const CURATED_SWATCHES = [
+            '#ef4444', '#f97316', '#f59e0b', '#eab308',
+            '#84cc16', '#22c55e', '#10b981', '#14b8a6',
+            '#06b6d4', '#0ea5e9', '#3b82f6', '#6366f1',
+            '#8b5cf6', '#a855f7', '#d946ef', '#ec4899',
+            '#f43f5e', '#fb7185', '#94a3b8', '#f8fafc'
+        ];
+
+        // --- 3. Country Flag Lookup (ISO 3166-1 numeric -> alpha-2 for crisp flag icons) ---
+        const ISO_NUM_TO_ALPHA2 = {
+            "4":"af","8":"al","12":"dz","24":"ao","10":"aq","32":"ar","51":"am","36":"au","40":"at","31":"az",
+            "44":"bs","50":"bd","112":"by","56":"be","84":"bz","204":"bj","64":"bt","68":"bo","70":"ba","72":"bw",
+            "76":"br","96":"bn","100":"bg","854":"bf","108":"bi","116":"kh","120":"cm","124":"ca","140":"cf","148":"td",
+            "152":"cl","156":"cn","170":"co","178":"cg","180":"cd","188":"cr","384":"ci","191":"hr","192":"cu","196":"cy",
+            "203":"cz","208":"dk","262":"dj","214":"do","218":"ec","818":"eg","222":"sv","226":"gq","232":"er","233":"ee",
+            "231":"et","238":"fk","242":"fj","246":"fi","250":"fr","260":"tf","266":"ga","270":"gm","268":"ge","276":"de",
+            "288":"gh","300":"gr","304":"gl","320":"gt","324":"gn","624":"gw","328":"gy","332":"ht","340":"hn","348":"hu",
+            "352":"is","356":"in","360":"id","364":"ir","368":"iq","372":"ie","376":"il","380":"it","388":"jm","392":"jp",
+            "400":"jo","398":"kz","404":"ke","408":"kp","410":"kr","414":"kw","417":"kg","418":"la","428":"lv","422":"lb",
+            "426":"ls","430":"lr","434":"ly","440":"lt","442":"lu","807":"mk","450":"mg","454":"mw","458":"my","466":"ml",
+            "478":"mr","484":"mx","498":"md","496":"mn","499":"me","504":"ma","508":"mz","104":"mm","516":"na","524":"np",
+            "528":"nl","540":"nc","554":"nz","558":"ni","562":"ne","566":"ng","578":"no","512":"om","586":"pk","275":"ps",
+            "591":"pa","598":"pg","600":"py","604":"pe","608":"ph","616":"pl","620":"pt","630":"pr","634":"qa","642":"ro",
+            "643":"ru","646":"rw","682":"sa","686":"sn","688":"rs","694":"sl","703":"sk","705":"si","90":"sb","706":"so",
+            "710":"za","728":"ss","724":"es","144":"lk","729":"sd","740":"sr","748":"sz","752":"se","756":"ch","760":"sy",
+            "158":"tw","762":"tj","834":"tz","764":"th","626":"tl","768":"tg","780":"tt","788":"tn","792":"tr","795":"tm",
+            "800":"ug","804":"ua","784":"ae","826":"gb","840":"us","858":"uy","860":"uz","548":"vu","862":"ve","704":"vn",
+            "732":"eh","887":"ye","894":"zm","716":"zw"
+        };
+
+        function getAlpha2Code(isoNum) {
+            if (!isoNum) return null;
+            const clean = String(parseInt(isoNum, 10));
+            return ISO_NUM_TO_ALPHA2[clean] || null;
+        }
+
+        function renderCountryFlagHTML(alpha2, sizeClass = 'w-7 h-5') {
+            if (!alpha2) {
+                return `<span class="inline-flex items-center justify-center ${sizeClass} text-xs">🌍</span>`;
+            }
+            const code = alpha2.toLowerCase();
+            return `<img src="https://flagcdn.com/w40/${code}.png" alt="${code.toUpperCase()}" class="${sizeClass} object-cover rounded-[3px] shrink-0" onerror="this.outerHTML='<span class=\\'text-[10px] font-extrabold text-slate-300\\'>${code.toUpperCase()}</span>'">`;
+        }
+
+        // Complete Capital City Lookup by ISO 3166-1 numeric code (Covers all 177 world-atlas countries)
+        const ISO_NUM_TO_CAPITAL = {
+            "4":"Kabul","8":"Tirana","12":"Algiers","24":"Luanda","10":"McMurdo Station (Antarctica)","32":"Buenos Aires",
+            "51":"Yerevan","36":"Canberra","40":"Vienna","31":"Baku","44":"Nassau","50":"Dhaka","112":"Minsk",
+            "56":"Brussels","84":"Belmopan","204":"Porto-Novo","64":"Thimphu","68":"Sucre","70":"Sarajevo",
+            "72":"Gaborone","76":"Brasília","96":"Bandar Seri Begawan","100":"Sofia","854":"Ouagadougou","108":"Gitega",
+            "116":"Phnom Penh","120":"Yaoundé","124":"Ottawa","140":"Bangui","148":"N'Djamena","152":"Santiago",
+            "156":"Beijing","170":"Bogotá","178":"Brazzaville","180":"Kinshasa","188":"San José","384":"Yamoussoukro",
+            "191":"Zagreb","192":"Havana","196":"Nicosia","203":"Prague","208":"Copenhagen","262":"Djibouti",
+            "214":"Santo Domingo","218":"Quito","818":"Cairo","222":"San Salvador","226":"Malabo","232":"Asmara",
+            "233":"Tallinn","231":"Addis Ababa","238":"Stanley","242":"Suva","246":"Helsinki","250":"Paris",
+            "260":"Port-aux-Français","266":"Libreville","270":"Banjul","268":"Tbilisi","276":"Berlin","288":"Accra",
+            "300":"Athens","304":"Nuuk","320":"Guatemala City","324":"Conakry","624":"Bissau","328":"Georgetown",
+            "332":"Port-au-Prince","340":"Tegucigalpa","348":"Budapest","352":"Reykjavik","356":"New Delhi","360":"Jakarta",
+            "364":"Tehran","368":"Baghdad","372":"Dublin","376":"Jerusalem","380":"Rome","388":"Kingston",
+            "392":"Tokyo","400":"Amman","398":"Astana","404":"Nairobi","408":"Pyongyang","410":"Seoul",
+            "414":"Kuwait City","417":"Bishkek","418":"Vientiane","428":"Riga","422":"Beirut","426":"Maseru",
+            "430":"Monrovia","434":"Tripoli","440":"Vilnius","442":"Luxembourg","807":"Skopje","450":"Antananarivo",
+            "454":"Lilongwe","458":"Kuala Lumpur","466":"Bamako","478":"Nouakchott","484":"Mexico City","498":"Chișinău",
+            "496":"Ulaanbaatar","499":"Podgorica","504":"Rabat","508":"Maputo","104":"Naypyidaw","516":"Windhoek",
+            "524":"Kathmandu","528":"Amsterdam","540":"Nouméa","554":"Wellington","558":"Managua","562":"Niamey",
+            "566":"Abuja","578":"Oslo","512":"Muscat","586":"Islamabad","275":"Ramallah","591":"Panama City",
+            "598":"Port Moresby","600":"Asunción","604":"Lima","608":"Manila","616":"Warsaw","620":"Lisbon",
+            "630":"San Juan","634":"Doha","642":"Bucharest","643":"Moscow","646":"Kigali","682":"Riyadh",
+            "686":"Dakar","688":"Belgrade","694":"Freetown","703":"Bratislava","705":"Ljubljana","90":"Honiara",
+            "706":"Mogadishu","710":"Pretoria","728":"Juba","724":"Madrid","144":"Sri Jayawardenepura Kotte","729":"Khartoum",
+            "740":"Paramaribo","748":"Mbabane","752":"Stockholm","756":"Bern","760":"Damascus","158":"Taipei",
+            "762":"Dushanbe","834":"Dodoma","764":"Bangkok","626":"Dili","768":"Lomé","780":"Port of Spain",
+            "788":"Tunis","792":"Ankara","795":"Ashgabat","800":"Kampala","804":"Kyiv","784":"Abu Dhabi",
+            "826":"London","840":"Washington, D.C.","858":"Montevideo","860":"Tashkent","548":"Port Vila","862":"Caracas",
+            "704":"Hanoi","732":"Laayoune","887":"Sana'a","894":"Lusaka","716":"Harare"
+        };
+
+        // Fallback capitals by normalized territory name for unnumbered features (e.g. Kosovo, Somaliland, N. Cyprus)
+        const NAME_TO_CAPITAL = {
+            "kosovo": "Pristina",
+            "somaliland": "Hargeisa",
+            "n. cyprus": "North Nicosia",
+            "northern cyprus": "North Nicosia",
+            "w. sahara": "Laayoune",
+            "western sahara": "Laayoune",
+            "taiwan": "Taipei",
+            "falkland is.": "Stanley",
+            "fr. s. antarctic lands": "Port-aux-Français",
+            "new caledonia": "Nouméa",
+            "puerto rico": "San Juan",
+            "greenland": "Nuuk",
+            "antarctica": "McMurdo Station (Antarctica)"
+        };
+
+        function getCapitalCity(isoNum, name) {
+            if (isoNum !== undefined && isoNum !== null) {
+                const clean = String(parseInt(isoNum, 10));
+                if (ISO_NUM_TO_CAPITAL[clean]) return ISO_NUM_TO_CAPITAL[clean];
+            }
+            if (name) {
+                const key = name.trim().toLowerCase();
+                if (NAME_TO_CAPITAL[key]) return NAME_TO_CAPITAL[key];
+            }
+            return `${name} Capital`;
+        }
+
+        // --- 4. Incremental Powerup Tiers (Scaled 10x: 100 -> 1,000 -> 10,000 -> 100,000 -> 1,000,000+) & State ---
+        const BASE_MILESTONES = [
+            {
+                threshold: 100,
+                name: 'Splash Brush',
+                icon: '💦',
+                desc: 'Each click splashes color onto 2 nearby countries!',
+                clickMult: 1,
+                splashCount: 2,
+                droneInterval: 0,
+                laserInterval: 0
+            },
+            {
+                threshold: 1000,
+                name: '2x Mult & Paint Drone',
+                icon: '🛸',
+                desc: '2x click score + autonomous Paint Drone colors countries!',
+                clickMult: 2,
+                splashCount: 2,
+                droneInterval: 1100,
+                laserInterval: 0
+            },
+            {
+                threshold: 10000,
+                name: '5x Shockwave & Meteor',
+                icon: '☄️',
+                desc: '5x click score, 6-country shockwave & Meteor Paint Bomb!',
+                clickMult: 5,
+                splashCount: 6,
+                droneInterval: 650,
+                laserInterval: 0
+            },
+            {
+                threshold: 100000,
+                name: '15x Orbital Color Laser',
+                icon: '🛰️',
+                desc: '15x click score + orbital laser beams paint rapidly!',
+                clickMult: 15,
+                splashCount: 10,
+                droneInterval: 420,
+                laserInterval: 550
+            },
+            {
+                threshold: 1000000,
+                name: '50x Cosmic Singularity',
+                icon: '🌌',
+                desc: '50x base click score! Scales 3x every 10x milestone!',
+                clickMult: 50,
+                splashCount: 16,
+                droneInterval: 260,
+                laserInterval: 300
+            }
+        ];
+
+        const state = {
+            mode: 'cycle', // 'cycle' | 'brush'
+            selectedBrushColor: '#38bdf8',
+            totalClicks: 0,
+            prestige: 1,
+            unlockedTierIndex: -1,
+            infiniteScaleLevel: 0,
+            isResettingWorld: false,
+            meteorReady: true,
+            lastDroneCoords: null,
+            countryData: new Map(), // id -> { color: string|null, clicks: number, name: string, alpha2: string|null, centroid: [x,y] }
+            countriesList: [],
+            highlightedId: null,
+            // Free Mode (Sandbox) state
+            isTestMode: false,
+            testBrushColor: '#38bdf8',
+            testEraserActive: false,
+            testModeColors: new Map(), // id -> color string
+            testTool: 'countryFill', // 'countryFill' | 'freeBrush' | 'countrySelector'
+            testBrushSize: 10,
+            ignoreBorders: false,
+            testFreeStrokes: [], // Array of { color, width, clipCountryId, points: [[x,y], ...] }
+            lockedCountryId: null,
+            // Quiz Mode state
+            isQuizMode: false,
+            quizType: null, // 'capital' | 'outline' | 'flag'
+            quizPhase: 'idle', // 'idle' | 'ready' | 'countdown' | 'playing' | 'summary'
+            quizQueue: [],
+            quizCurrentIndex: 0,
+            quizResults: new Map(), // id -> 'correct' | 'incorrect'
+            quizCorrectCount: 0,
+            quizIncorrectCount: 0,
+            quizHintsUsed: 0,
+            quizHintRevealedForCurrent: false,
+            quizSessionStartTime: 0,
+            quizQuestionStartTime: 0,
+            quizAnswerDurations: []
+        };
+
+        // --- Persistence Helpers (Auto-Save + JSON Save File Export/Import) ---
+        function buildSavePayload() {
+            const countriesObj = {};
+            state.countryData.forEach((info, id) => {
+                if (info.color || info.clicks > 0) {
+                    countriesObj[id] = {
+                        color: info.color,
+                        clicks: info.clicks
+                    };
+                }
+            });
+            return {
+                version: 1,
+                savedAt: new Date().toISOString(),
+                totalClicks: state.totalClicks,
+                prestige: state.prestige,
+                unlockedTierIndex: state.unlockedTierIndex,
+                infiniteScaleLevel: state.infiniteScaleLevel,
+                mode: state.mode,
+                selectedBrushColor: state.selectedBrushColor,
+                soundEnabled: sfx.enabled,
+                countries: countriesObj
+            };
+        }
+
+        function persistClickerSave() {
+            try {
+                localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(buildSavePayload()));
+            } catch (e) {
+                console.warn('Unable to write save to localStorage:', e);
+            }
+        }
+
+        function persistTestSandboxSave() {
+            try {
+                const obj = {};
+                state.testModeColors.forEach((col, id) => {
+                    obj[id] = col;
+                });
+                localStorage.setItem(TEST_SAVE_STORAGE_KEY, JSON.stringify(obj));
+                localStorage.setItem(TEST_STROKES_STORAGE_KEY, JSON.stringify(state.testFreeStrokes));
+            } catch (e) {
+                console.warn('Unable to write Free Mode save:', e);
+            }
+        }
+
+        function applyClickerSaveData(data) {
+            if (!data || typeof data !== 'object') return false;
+
+            state.totalClicks = Number(data.totalClicks) || 0;
+            state.prestige = Math.max(1, Number(data.prestige) || 1);
+            state.unlockedTierIndex = typeof data.unlockedTierIndex === 'number' ? data.unlockedTierIndex : -1;
+            state.infiniteScaleLevel = Number(data.infiniteScaleLevel) || 0;
+            if (data.mode === 'cycle' || data.mode === 'brush') {
+                state.mode = data.mode;
+            }
+            if (typeof data.selectedBrushColor === 'string') {
+                state.selectedBrushColor = data.selectedBrushColor;
+            }
+            if (typeof data.soundEnabled === 'boolean') {
+                sfx.enabled = data.soundEnabled;
+                document.getElementById('sound-icon').textContent = sfx.enabled ? '🔊' : '🔇';
+            }
+
+            // Reset current country entries before applying saved ones
+            state.countryData.forEach(info => {
+                info.color = null;
+                info.clicks = 0;
+            });
+
+            if (data.countries && typeof data.countries === 'object') {
+                Object.entries(data.countries).forEach(([id, entry]) => {
+                    const info = state.countryData.get(id);
+                    if (info && entry) {
+                        info.color = entry.color || null;
+                        info.clicks = Number(entry.clicks) || 0;
+                    }
+                });
+            }
+
+            // Recalculate milestones cleanly in case score is higher
+            checkMilestones(true);
+            setMode(state.mode);
+            initBrushPalette();
+            renderPowerupBadges();
+            if (!state.isTestMode) {
+                renderMapForCurrentMode();
+                restartAutoPainters();
+            }
+            updateStatsHUD();
+            persistClickerSave();
+            return true;
+        }
+
+        function loadSavedProgressFromStorage() {
+            try {
+                const rawTest = localStorage.getItem(TEST_SAVE_STORAGE_KEY);
+                if (rawTest) {
+                    const parsedTest = JSON.parse(rawTest);
+                    Object.entries(parsedTest).forEach(([id, col]) => {
+                        if (typeof col === 'string') state.testModeColors.set(id, col);
+                    });
+                }
+                const rawStrokes = localStorage.getItem(TEST_STROKES_STORAGE_KEY);
+                if (rawStrokes) {
+                    const parsedStrokes = JSON.parse(rawStrokes);
+                    if (Array.isArray(parsedStrokes)) {
+                        state.testFreeStrokes = parsedStrokes;
+                    }
+                }
+            } catch (e) {}
+
+            try {
+                const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+                if (raw) {
+                    const parsed = JSON.parse(raw);
+                    applyClickerSaveData(parsed);
+                }
+            } catch (e) {}
+        }
+
+        function formatNumber(num) {
+            if (num >= 1e9) return (num / 1e9).toFixed(2).replace(/\.00$/, '') + 'B';
+            if (num >= 1e6) return (num / 1e6).toFixed(2).replace(/\.00$/, '') + 'M';
+            if (num >= 10000) return (num / 1000).toFixed(1).replace(/\.0$/, '') + 'K';
+            return Math.floor(num).toLocaleString();
+        }
+
+        function getActiveStats() {
+            const tier = state.unlockedTierIndex >= 0 ? BASE_MILESTONES[state.unlockedTierIndex] : null;
+            const infiniteMult = Math.pow(3, state.infiniteScaleLevel);
+            const baseMult = tier ? tier.clickMult : 1;
+            const clickValue = baseMult * state.prestige * infiniteMult;
+            const splashCount = tier ? tier.splashCount + state.infiniteScaleLevel * 4 : 0;
+            const droneInterval = tier && tier.droneInterval > 0
+                ? Math.max(180, Math.floor(tier.droneInterval / (1 + state.infiniteScaleLevel * 0.35)))
+                : 0;
+            const laserInterval = tier && tier.laserInterval > 0
+                ? Math.max(200, Math.floor(tier.laserInterval / (1 + state.infiniteScaleLevel * 0.35)))
+                : 0;
+
+            return {
+                clickValue,
+                splashCount,
+                droneInterval,
+                laserInterval
+            };
+        }
+
+        function getNextMilestoneInfo() {
+            if (state.unlockedTierIndex + 1 < BASE_MILESTONES.length) {
+                const next = BASE_MILESTONES[state.unlockedTierIndex + 1];
+                const prevThreshold = state.unlockedTierIndex >= 0 ? BASE_MILESTONES[state.unlockedTierIndex].threshold : 0;
+                return {
+                    label: `Next (${formatNumber(next.threshold)}): ${next.icon} ${next.name}`,
+                    target: next.threshold,
+                    prev: prevThreshold
+                };
+            }
+            const prevTarget = 1000000 * Math.pow(10, state.infiniteScaleLevel);
+            const nextTarget = prevTarget * 10;
+            return {
+                label: `Next (${formatNumber(nextTarget)}): 🌠 Cosmic Tier ${state.infiniteScaleLevel + 2}`,
+                target: nextTarget,
+                prev: prevTarget
+            };
+        }
+
+        // --- 5. UI Helper Functions ---
+        let toastTimeout = null;
+        function showToast(msg) {
+            const el = document.getElementById('toast');
+            el.textContent = msg;
+            el.classList.remove('opacity-0', '-translate-y-2');
+            el.classList.add('opacity-100', 'translate-y-0');
+            clearTimeout(toastTimeout);
+            toastTimeout = setTimeout(() => {
+                el.classList.add('opacity-0', '-translate-y-2');
+                el.classList.remove('opacity-100', 'translate-y-0');
+            }, 2600);
+        }
+
+        function renderPowerupBadges() {
+            const container = document.getElementById('powerup-badges');
+            if (state.unlockedTierIndex < 0) {
+                container.innerHTML = `<span class="text-[11px] text-slate-400">Reach <strong class="text-sky-400">100 score</strong> to unlock Splash Brush!</span>`;
+                document.getElementById('btn-meteor-bomb').classList.add('hidden');
+                return;
+            }
+            let html = '';
+            for (let i = 0; i <= state.unlockedTierIndex; i++) {
+                const m = BASE_MILESTONES[i];
+                html += `
+                    <span title="${m.desc}" class="px-2 py-0.5 rounded-lg bg-slate-800/90 border border-sky-400/30 text-[11px] font-semibold text-slate-100 flex items-center gap-1">
+                        <span>${m.icon}</span>
+                        <span class="hidden md:inline">${m.name}</span>
+                    </span>
+                `;
+            }
+            if (state.infiniteScaleLevel > 0) {
+                html += `
+                    <span class="px-2 py-0.5 rounded-lg bg-fuchsia-500/20 border border-fuchsia-400/40 text-[11px] font-bold text-fuchsia-200">
+                        🌠 Cosmic Lv.${state.infiniteScaleLevel + 1}
+                    </span>
+                `;
+            }
+            container.innerHTML = html;
+
+            const meteorBtn = document.getElementById('btn-meteor-bomb');
+            if (state.unlockedTierIndex >= 2) {
+                meteorBtn.classList.remove('hidden');
+            } else {
+                meteorBtn.classList.add('hidden');
+            }
+        }
+
+        function updateStatsHUD() {
+            const totalCountries = state.countryData.size;
+            let coloredCount = 0;
+            state.countryData.forEach(v => {
+                if (v.color) coloredCount++;
+            });
+
+            const pct = totalCountries > 0 ? Math.min(100, Math.round((coloredCount / totalCountries) * 100)) : 0;
+            document.getElementById('stat-colored').textContent = `${coloredCount}/${totalCountries}`;
+            document.getElementById('stat-percent').textContent = `${pct}%`;
+            document.getElementById('world-progress-bar').style.width = `${pct}%`;
+
+            // Score counter & click power
+            const active = getActiveStats();
+            document.getElementById('score-counter').textContent = formatNumber(state.totalClicks);
+            document.getElementById('click-power-label').textContent = `+${formatNumber(active.clickValue)} / click`;
+
+            // Prestige badge
+            const prestigeBadge = document.getElementById('prestige-badge');
+            if (state.prestige > 1) {
+                prestigeBadge.classList.remove('hidden');
+                prestigeBadge.textContent = `★ Prestige x${state.prestige}`;
+            }
+
+            // Milestone progress bar
+            const nextInfo = getNextMilestoneInfo();
+            document.getElementById('next-tier-label').textContent = nextInfo.label;
+            document.getElementById('next-tier-numbers').textContent = `${formatNumber(state.totalClicks)} / ${formatNumber(nextInfo.target)}`;
+            const span = Math.max(1, nextInfo.target - nextInfo.prev);
+            const progPct = Math.max(0, Math.min(100, ((state.totalClicks - nextInfo.prev) / span) * 100));
+            document.getElementById('milestone-progress-bar').style.width = `${progPct}%`;
+
+            // Full map completion -> reset to gray & increment Prestige (ONLY in Game Mode)
+            if (!state.isTestMode && !state.isQuizMode && totalCountries > 0 && coloredCount >= totalCountries && !state.isResettingWorld) {
+                triggerWorldClearReset();
+            }
+        }
+
+        function checkMilestones(silent = false) {
+            let upgraded = false;
+
+            while (
+                state.unlockedTierIndex + 1 < BASE_MILESTONES.length &&
+                state.totalClicks >= BASE_MILESTONES[state.unlockedTierIndex + 1].threshold
+            ) {
+                state.unlockedTierIndex += 1;
+                const unlocked = BASE_MILESTONES[state.unlockedTierIndex];
+                if (!silent) {
+                    sfx.playPowerupUnlock();
+                    showToast(`🎉 POWERUP UNLOCKED: ${unlocked.icon} ${unlocked.name}!`);
+                }
+                upgraded = true;
+            }
+
+            if (state.unlockedTierIndex === BASE_MILESTONES.length - 1) {
+                let nextInfiniteTarget = 1000000 * Math.pow(10, state.infiniteScaleLevel + 1);
+                while (state.totalClicks >= nextInfiniteTarget) {
+                    state.infiniteScaleLevel += 1;
+                    if (!silent) {
+                        sfx.playPowerupUnlock();
+                        showToast(`🌠 COSMIC SINGULARITY LV.${state.infiniteScaleLevel + 1}! 3x All Power!`);
+                    }
+                    nextInfiniteTarget = 1000000 * Math.pow(10, state.infiniteScaleLevel + 1);
+                    upgraded = true;
+                }
+            }
+
+            if (upgraded) {
+                renderPowerupBadges();
+                if (!state.isTestMode && !state.isQuizMode) {
+                    restartAutoPainters();
+                }
+            }
+        }
+
+        function updateCountryCard(id) {
+            const card = document.getElementById('country-hud');
+            if (state.isQuizMode || !id || !state.countryData.has(id)) {
+                card.classList.add('opacity-0', 'translate-y-1');
+                return;
+            }
+            const info = state.countryData.get(id);
+            document.getElementById('hud-flag').innerHTML = renderCountryFlagHTML(info.alpha2, 'w-full h-full');
+            document.getElementById('hud-name').textContent = info.name;
+
+            const clicksBadge = document.getElementById('hud-clicks');
+            const swatch = document.getElementById('hud-swatch');
+            const label = document.getElementById('hud-color-label');
+
+            if (state.isTestMode) {
+                clicksBadge.classList.add('hidden');
+                const testCol = state.testModeColors.get(id) || null;
+                if (testCol) {
+                    swatch.style.backgroundColor = testCol;
+                    label.textContent = testCol.toUpperCase();
+                } else {
+                    swatch.style.backgroundColor = '#1e293b';
+                    label.textContent = 'Uncolored';
+                }
+            } else {
+                clicksBadge.classList.remove('hidden');
+                clicksBadge.textContent = `${info.clicks} ${info.clicks === 1 ? 'click' : 'clicks'}`;
+                if (info.color) {
+                    swatch.style.backgroundColor = info.color;
+                    label.textContent = info.color.toUpperCase();
+                } else {
+                    swatch.style.backgroundColor = '#1e293b';
+                    label.textContent = 'Uncolored';
+                }
+            }
+
+            card.classList.remove('opacity-0', 'translate-y-1');
+        }
+
+        // --- 6. D3 Interactive Vector World Map Setup ---
+        const wrapper = document.getElementById('map-wrapper');
+        const svg = d3.select('#world-svg');
+
+        const defs = svg.append('defs');
+        const oceanGrad = defs.append('radialGradient')
+            .attr('id', 'oceanGradient')
+            .attr('cx', '50%')
+            .attr('cy', '50%')
+            .attr('r', '55%');
+        oceanGrad.append('stop').attr('offset', '0%').attr('stop-color', '#0f1c38');
+        oceanGrad.append('stop').attr('offset', '100%').attr('stop-color', '#070d1f');
+
+        const mapGroup = svg.append('g').attr('id', 'map-layer');
+        const effectsGroup = svg.append('g').attr('id', 'effects-layer');
+
+        let width = wrapper.clientWidth || window.innerWidth;
+        let height = wrapper.clientHeight || window.innerHeight;
+
+        const projection = d3.geoNaturalEarth1()
+            .scale(Math.min(width / 5.4, height / 2.8))
+            .translate([width / 2, height / 2]);
+
+        const pathGenerator = d3.geoPath().projection(projection);
+        const graticule = d3.geoGraticule10();
+
+        const oceanPath = mapGroup.append('path')
+            .datum({ type: 'Sphere' })
+            .attr('class', 'ocean-sphere')
+            .attr('d', pathGenerator);
+
+        const graticulePath = mapGroup.append('path')
+            .datum(graticule)
+            .attr('class', 'graticule')
+            .attr('d', pathGenerator);
+
+        // ClipPath containing all country land polygons so Free Brush never paints on ocean/water
+        const landClipPath = defs.append('clipPath')
+            .attr('id', 'land-clip');
+
+        // ClipPath for single locked country in Country Selecter mode
+        const singleCountryClipPath = defs.append('clipPath')
+            .attr('id', 'single-country-clip');
+
+        const countriesGroup = mapGroup.append('g').attr('id', 'countries-group');
+
+        // Freehand brush stroke layer clipped strictly to land masses
+        const freeBrushLayer = mapGroup.append('g')
+            .attr('id', 'free-brush-layer')
+            .attr('clip-path', 'url(#land-clip)')
+            .style('display', 'none');
+
+        // Border overlay layer (shown above free-brush strokes when "Ignore Borders" is enabled)
+        const bordersOverlayGroup = mapGroup.append('g')
+            .attr('id', 'borders-overlay-group')
+            .style('display', 'none');
+
+        const zoom = d3.zoom()
+            .scaleExtent([1, 18])
+            .filter((event) => {
+                // Allow wheel zooming anytime
+                if (event.type === 'wheel') return true;
+                // Allow multi-touch pinch zoom on touchscreens
+                if (event.type === 'touchstart' && event.touches && event.touches.length >= 2) return true;
+                // Restrict mouse drag panning STRICTLY to middle mouse button (button === 1)
+                if (event.type === 'mousedown') return event.button === 1;
+                return false;
+            })
+            .on('start', (event) => {
+                if (event.sourceEvent && event.sourceEvent.button === 1) {
+                    wrapper.classList.add('is-panning');
+                }
+            })
+            .on('end', () => {
+                wrapper.classList.remove('is-panning');
+            })
+            .on('zoom', (event) => {
+                mapGroup.attr('transform', event.transform);
+                effectsGroup.attr('transform', event.transform);
+                const k = event.transform.k;
+                const scaledStroke = `${Math.max(0.14, 0.65 / Math.sqrt(k))}px`;
+                countriesGroup.selectAll('.country')
+                    .style('stroke-width', scaledStroke);
+                bordersOverlayGroup.selectAll('.country-border-overlay')
+                    .style('stroke-width', scaledStroke);
+            });
+
+        svg.call(zoom).on('dblclick.zoom', null);
+
+        // Prevent browser auto-scroll icon on middle mouse click
+        svg.node().addEventListener('mousedown', (e) => {
+            if (e.button === 1) e.preventDefault();
+        });
+
+        const strokeLineGenerator = d3.line()
+            .x(d => d[0])
+            .y(d => d[1])
+            .curve(d3.curveCatmullRom.alpha(0.5));
+
+        function renderFreeBrushStrokes() {
+            freeBrushLayer.selectAll('.free-brush-stroke').remove();
+            state.testFreeStrokes.forEach(s => {
+                if (!s.points || s.points.length === 0) return;
+                const dStr = s.points.length === 1
+                    ? `M ${s.points[0][0]} ${s.points[0][1]} L ${s.points[0][0] + 0.01} ${s.points[0][1]}`
+                    : strokeLineGenerator(s.points);
+
+                if (s.clipCountryId) {
+                    const g = freeBrushLayer.append('g')
+                        .attr('class', 'free-brush-stroke')
+                        .attr('clip-path', `url(#country-clip-${CSS.escape(s.clipCountryId)})`);
+                    g.append('path')
+                        .attr('class', 'free-brush-stroke')
+                        .attr('d', dStr)
+                        .attr('stroke', s.color)
+                        .attr('stroke-width', s.width);
+                } else {
+                    freeBrushLayer.append('path')
+                        .attr('class', 'free-brush-stroke')
+                        .attr('d', dStr)
+                        .attr('stroke', s.color)
+                        .attr('stroke-width', s.width);
+                }
+            });
+        }
+
+        function setLockedCountry(id) {
+            state.lockedCountryId = id;
+            countriesGroup.selectAll('.country').classed('locked-country', false);
+
+            const statusLabel = document.getElementById('locked-country-label');
+            const unlockBtn = document.getElementById('btn-unlock-country');
+
+            if (id && state.countryData.has(id)) {
+                const info = state.countryData.get(id);
+                d3.select(`#country-${CSS.escape(id)}`).classed('locked-country', true);
+                statusLabel.innerHTML = `<span>🔒</span> ${renderCountryFlagHTML(info.alpha2, 'w-4 h-3')} <span class="truncate max-w-[120px]">${info.name}</span>`;
+                unlockBtn.classList.remove('hidden');
+            } else {
+                statusLabel.innerHTML = '🎯 Click a country to lock';
+                unlockBtn.classList.add('hidden');
+            }
+            syncTestToolUI();
+        }
+
+        function syncTestToolUI() {
+            const btnFill = document.getElementById('btn-test-country-fill');
+            const btnFree = document.getElementById('btn-test-free-brush');
+            const btnSelector = document.getElementById('btn-test-country-selector');
+            const selectorStatus = document.getElementById('country-selector-status');
+            const freeControls = document.getElementById('free-brush-controls');
+            const btnIgnore = document.getElementById('btn-ignore-borders');
+
+            const activeBtnClass = 'btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-sky-500 text-white shadow';
+            const activeBrushBtnClass = 'btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-gradient-to-r from-pink-500 to-purple-500 text-white shadow';
+            const activeAmberBtnClass = 'btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 bg-gradient-to-r from-amber-500 to-orange-500 text-white shadow';
+            const inactiveBtnClass = 'btn-tactile px-2.5 py-1 rounded-lg text-xs font-semibold flex items-center gap-1 text-slate-400 hover:text-white';
+
+            btnFill.className = inactiveBtnClass;
+            btnFree.className = inactiveBtnClass;
+            btnSelector.className = inactiveBtnClass;
+            selectorStatus.classList.add('hidden');
+
+            if (state.isTestMode && state.testTool === 'freeBrush') {
+                document.body.classList.add('test-free-brush');
+                btnFree.className = activeBrushBtnClass;
+                freeControls.classList.remove('hidden');
+                freeBrushLayer.style('display', null);
+                bordersOverlayGroup.style('display', state.ignoreBorders ? null : 'none');
+            } else if (state.isTestMode && state.testTool === 'countrySelector') {
+                btnSelector.className = activeAmberBtnClass;
+                selectorStatus.classList.remove('hidden');
+                if (state.lockedCountryId) {
+                    document.body.classList.add('test-free-brush');
+                    freeControls.classList.remove('hidden');
+                } else {
+                    document.body.classList.remove('test-free-brush');
+                    freeControls.classList.add('hidden');
+                }
+                freeBrushLayer.style('display', null);
+                bordersOverlayGroup.style('display', state.ignoreBorders ? null : 'none');
+            } else {
+                document.body.classList.remove('test-free-brush');
+                btnFill.className = activeBtnClass;
+                freeControls.classList.add('hidden');
+                if (state.isTestMode) {
+                    freeBrushLayer.style('display', null);
+                    bordersOverlayGroup.style('display', state.ignoreBorders ? null : 'none');
+                } else {
+                    freeBrushLayer.style('display', 'none');
+                    bordersOverlayGroup.style('display', 'none');
+                }
+            }
+
+            if (state.ignoreBorders) {
+                btnIgnore.classList.add('bg-sky-500/30', 'text-white', 'border-sky-400');
+                btnIgnore.classList.remove('bg-slate-800/90', 'text-slate-300', 'border-slate-600/60');
+            } else {
+                btnIgnore.classList.remove('bg-sky-500/30', 'text-white', 'border-sky-400');
+                btnIgnore.classList.add('bg-slate-800/90', 'text-slate-300', 'border-slate-600/60');
+            }
+        }
+
+        // Pointer drawing handlers for Free Brush (clipped inside land) & Country Selecter (clipped to 1 country)
+        let isDrawingStroke = false;
+        let currentStrokeObj = null;
+        let currentStrokePath = null;
+
+        function getMapCoordsFromEvent(event) {
+            const pointEvent = event.touches ? event.touches[0] : event;
+            const [sx, sy] = d3.pointer(pointEvent, svg.node());
+            const t = d3.zoomTransform(svg.node());
+            return t.invert([sx, sy]);
+        }
+
+        function startFreeBrushStroke(event) {
+            const canPaintFree = state.isTestMode && (
+                state.testTool === 'freeBrush' ||
+                (state.testTool === 'countrySelector' && state.lockedCountryId !== null)
+            );
+            if (!canPaintFree) return;
+            if (event.type === 'mousedown' && event.button !== 0) return;
+            if (event.type === 'touchstart' && event.touches.length !== 1) return;
+
+            event.preventDefault();
+            isDrawingStroke = true;
+
+            const pt = getMapCoordsFromEvent(event);
+            const k = d3.zoomTransform(svg.node()).k || 1;
+            const strokeColor = state.testEraserActive ? '#1e293b' : state.testBrushColor;
+            const strokeWidth = Math.max(1.2, state.testBrushSize / Math.sqrt(k));
+            const clipCountryId = state.testTool === 'countrySelector' ? state.lockedCountryId : null;
+
+            currentStrokeObj = {
+                color: strokeColor,
+                width: strokeWidth,
+                clipCountryId,
+                points: [pt]
+            };
+            state.testFreeStrokes.push(currentStrokeObj);
+
+            const targetContainer = clipCountryId
+                ? freeBrushLayer.append('g')
+                    .attr('class', 'free-brush-stroke')
+                    .attr('clip-path', `url(#country-clip-${CSS.escape(clipCountryId)})`)
+                : freeBrushLayer;
+
+            currentStrokePath = targetContainer.append('path')
+                .attr('class', 'free-brush-stroke')
+                .attr('d', `M ${pt[0]} ${pt[1]} L ${pt[0] + 0.01} ${pt[1]}`)
+                .attr('stroke', strokeColor)
+                .attr('stroke-width', strokeWidth);
+        }
+
+        function moveFreeBrushStroke(event) {
+            if (!isDrawingStroke || !currentStrokeObj || !currentStrokePath) return;
+            if (event.type === 'touchmove' && event.touches.length !== 1) {
+                endFreeBrushStroke();
+                return;
+            }
+            event.preventDefault();
+
+            const pt = getMapCoordsFromEvent(event);
+            const lastPt = currentStrokeObj.points[currentStrokeObj.points.length - 1];
+            const dx = pt[0] - lastPt[0];
+            const dy = pt[1] - lastPt[1];
+            if (dx * dx + dy * dy < 0.35) return;
+
+            currentStrokeObj.points.push(pt);
+            currentStrokePath.attr('d', strokeLineGenerator(currentStrokeObj.points));
+        }
+
+        function endFreeBrushStroke() {
+            if (!isDrawingStroke) return;
+            isDrawingStroke = false;
+            currentStrokeObj = null;
+            currentStrokePath = null;
+            persistTestSandboxSave();
+        }
+
+        const svgNode = svg.node();
+        svgNode.addEventListener('mousedown', startFreeBrushStroke);
+        window.addEventListener('mousemove', moveFreeBrushStroke);
+        window.addEventListener('mouseup', endFreeBrushStroke);
+        svgNode.addEventListener('touchstart', startFreeBrushStroke, { passive: false });
+        window.addEventListener('touchmove', moveFreeBrushStroke, { passive: false });
+        window.addEventListener('touchend', endFreeBrushStroke);
+
+        function spawnRipple(x, y, color) {
+            if (state.isTestMode) return;
+            effectsGroup.append('circle')
+                .attr('cx', x)
+                .attr('cy', y)
+                .attr('stroke', color)
+                .attr('class', 'click-ripple')
+                .on('animationend', function() {
+                    d3.select(this).remove();
+                });
+        }
+
+        function spawnScorePopup(x, y, amount, color) {
+            if (state.isTestMode) return;
+            if (effectsGroup.selectAll('.score-popup').size() > 28) return;
+            const jitterX = (Math.random() - 0.5) * 14;
+            effectsGroup.append('text')
+                .attr('x', x + jitterX)
+                .attr('y', y - 4)
+                .attr('fill', color || '#38bdf8')
+                .attr('class', 'score-popup')
+                .text(`+${formatNumber(amount)}`)
+                .on('animationend', function() {
+                    d3.select(this).remove();
+                });
+        }
+
+        function spawnOrbitalLaserBeam(targetX, targetY, color) {
+            if (state.isTestMode) return;
+            const originX = width * 0.5 + (Math.random() - 0.5) * 240;
+            const originY = -60;
+            const beam = effectsGroup.append('line')
+                .attr('x1', originX)
+                .attr('y1', originY)
+                .attr('x2', targetX)
+                .attr('y2', targetY)
+                .attr('stroke', color)
+                .attr('stroke-width', 2.4)
+                .attr('stroke-linecap', 'round')
+                .attr('opacity', 0.95);
+
+            beam.transition()
+                .duration(340)
+                .attr('opacity', 0)
+                .attr('stroke-width', 0.3)
+                .remove();
+        }
+
+        function spawnDroneFlight(targetX, targetY, color) {
+            if (state.isTestMode) return;
+            const start = state.lastDroneCoords || [width * 0.5, height * 0.5];
+            state.lastDroneCoords = [targetX, targetY];
+
+            const trail = effectsGroup.append('line')
+                .attr('x1', start[0])
+                .attr('y1', start[1])
+                .attr('x2', targetX)
+                .attr('y2', targetY)
+                .attr('stroke', color)
+                .attr('stroke-width', 1.2)
+                .attr('stroke-dasharray', '3,3')
+                .attr('opacity', 0.7);
+
+            trail.transition()
+                .duration(420)
+                .attr('opacity', 0)
+                .remove();
+
+            const drone = effectsGroup.append('circle')
+                .attr('cx', start[0])
+                .attr('cy', start[1])
+                .attr('r', 3.5)
+                .attr('fill', '#ffffff')
+                .attr('stroke', color)
+                .attr('stroke-width', 2);
+
+            drone.transition()
+                .duration(260)
+                .attr('cx', targetX)
+                .attr('cy', targetY)
+                .transition()
+                .duration(180)
+                .attr('r', 0)
+                .remove();
+        }
+
+        // Core helper to color a single country, add score, and animate
+        function paintCountryById(id, options = {}) {
+            if (state.isTestMode || state.isQuizMode) return null;
+            const {
+                points = 1,
+                showPopup = true,
+                playAudio = false,
+                spawnRipple: shouldRipple = false,
+                pointerCoords = null
+            } = options;
+
+            const info = state.countryData.get(id);
+            if (!info) return null;
+
+            const chosenColor = state.mode === 'brush'
+                ? state.selectedBrushColor
+                : nextVibrantColor();
+
+            info.color = chosenColor;
+            info.clicks += 1;
+            state.totalClicks += points;
+
+            const pathEl = d3.select(`#country-${CSS.escape(id)}`);
+            pathEl.style('fill', chosenColor);
+
+            const node = pathEl.node();
+            if (node) {
+                node.classList.remove('country-pop');
+                void node.offsetWidth;
+                node.classList.add('country-pop');
+            }
+
+            const fxCoords = pointerCoords || info.centroid;
+            if (fxCoords && !isNaN(fxCoords[0]) && !isNaN(fxCoords[1])) {
+                if (shouldRipple) spawnRipple(fxCoords[0], fxCoords[1], chosenColor);
+                if (showPopup) spawnScorePopup(fxCoords[0], fxCoords[1], points, chosenColor);
+            }
+
+            if (playAudio) {
+                sfx.playPop(state.totalClicks);
+            }
+
+            return info;
+        }
+
+        // Render map fills cleanly according to active mode (Game vs Test Sandbox vs Quiz)
+        function renderMapForCurrentMode() {
+            state.countryData.forEach((info, id) => {
+                let fillCol = null;
+                if (state.isQuizMode) {
+                    const res = state.quizResults.get(id);
+                    if (res === 'correct') fillCol = '#22c55e';
+                    else if (res === 'incorrect') fillCol = '#ef4444';
+                    else fillCol = null; // Slate gray map
+                } else if (state.isTestMode) {
+                    fillCol = state.testModeColors.get(id) || null;
+                } else {
+                    fillCol = info.color || null;
+                }
+                d3.select(`#country-${CSS.escape(id)}`).style('fill', fillCol);
+            });
+        }
+
+        // --- Quiz Mode Engine (Capital Quiz, Outline Quiz, Flag Quiz) ---
+        let quizTimerRAF = null;
+        let quizCountdownTimer = null;
+
+        function stopQuizTimers() {
+            if (quizTimerRAF) {
+                cancelAnimationFrame(quizTimerRAF);
+                quizTimerRAF = null;
+            }
+            if (quizCountdownTimer) {
+                clearInterval(quizCountdownTimer);
+                quizCountdownTimer = null;
+            }
+        }
+
+        function enterQuizMode(quizType) {
+            persistClickerSave();
+            stopQuizTimers();
+
+            // If currently in Free Mode, cleanly turn off Free Mode flags first
+            if (state.isTestMode) {
+                state.isTestMode = false;
+                isDrawingStroke = false;
+                document.getElementById('test-mode-toolbar').classList.add('hidden');
+                syncTestToolUI();
+            }
+
+            state.isQuizMode = true;
+            state.quizType = quizType;
+            state.quizPhase = 'ready';
+            state.quizResults.clear();
+
+            stopAutoPainters();
+            effectsGroup.selectAll('*').remove();
+
+            // Hide usual Game GUI & Quiz Submenu
+            document.getElementById('game-header').classList.add('hidden');
+            document.getElementById('game-footer').classList.add('hidden');
+            document.getElementById('quiz-submenu').classList.add('hidden');
+            document.getElementById('quiz-prompt-box').classList.add('hidden');
+            document.getElementById('quiz-countdown-overlay').classList.add('hidden');
+            document.getElementById('quiz-summary-modal').classList.add('hidden');
+            updateCountryCard(null);
+
+            // Update right-side toggle button to "Back to Game"
+            const btnLabel = document.getElementById('test-mode-label');
+            const btnIcon = document.getElementById('test-mode-icon');
+            const toggleBtn = document.getElementById('btn-toggle-test-mode');
+            btnIcon.textContent = '🎮';
+            btnLabel.textContent = 'Back to Game';
+            toggleBtn.classList.remove('text-sky-300', 'border-sky-400/35');
+            toggleBtn.classList.add('text-amber-300', 'border-amber-400/50');
+
+            // Configure Big Yellow Start Game Screen
+            const badge = document.getElementById('quiz-mode-badge');
+            const startSub = document.getElementById('quiz-start-sub');
+            if (quizType === 'capital') {
+                badge.textContent = '🏛️ Capital Quiz';
+                startSub.textContent = `${state.countryData.size} Capitals`;
+            } else if (quizType === 'outline') {
+                badge.textContent = '🗺️ Outline Quiz';
+                startSub.textContent = 'Coming Soon Sample';
+            } else {
+                badge.textContent = '🚩 Flag Quiz';
+                startSub.textContent = 'Coming Soon Sample';
+            }
+
+            document.getElementById('quiz-start-overlay').classList.remove('hidden');
+            renderMapForCurrentMode();
+        }
+
+        function exitQuizMode() {
+            stopQuizTimers();
+            state.isQuizMode = false;
+            state.quizType = null;
+            state.quizPhase = 'idle';
+            state.quizResults.clear();
+
+            document.getElementById('quiz-start-overlay').classList.add('hidden');
+            document.getElementById('quiz-countdown-overlay').classList.add('hidden');
+            document.getElementById('quiz-prompt-box').classList.add('hidden');
+            document.getElementById('quiz-summary-modal').classList.add('hidden');
+            document.getElementById('quiz-submenu').classList.add('hidden');
+
+            document.getElementById('game-header').classList.remove('hidden');
+            document.getElementById('game-footer').classList.remove('hidden');
+
+            const countryHud = document.getElementById('country-hud');
+            countryHud.classList.remove('top-3');
+            countryHud.classList.add('top-48', 'sm:top-44', 'lg:top-36');
+
+            const btnLabel = document.getElementById('test-mode-label');
+            const btnIcon = document.getElementById('test-mode-icon');
+            const toggleBtn = document.getElementById('btn-toggle-test-mode');
+            btnIcon.textContent = '🎨';
+            btnLabel.textContent = 'Free Mode';
+            toggleBtn.classList.remove('text-amber-300', 'border-amber-400/50');
+            toggleBtn.classList.add('text-sky-300', 'border-sky-400/35');
+
+            renderMapForCurrentMode();
+            updateCountryCard(null);
+            updateStatsHUD();
+            restartAutoPainters();
+        }
+
+        function startQuizCountdown() {
+            if (state.quizType !== 'capital') {
+                showToast('🛠️ Sample ready! Send the rules for Outline & Flag quizzes whenever you want!');
+                return;
+            }
+
+            document.getElementById('quiz-start-overlay').classList.add('hidden');
+            document.getElementById('quiz-summary-modal').classList.add('hidden');
+
+            // Prepare shuffled queue of all 177 unique countries
+            const allIds = Array.from(state.countryData.keys());
+            for (let i = allIds.length - 1; i > 0; i--) {
+                const j = Math.floor(Math.random() * (i + 1));
+                [allIds[i], allIds[j]] = [allIds[j], allIds[i]];
+            }
+
+            state.quizQueue = allIds;
+            state.quizCurrentIndex = 0;
+            state.quizResults.clear();
+            state.quizCorrectCount = 0;
+            state.quizIncorrectCount = 0;
+            state.quizHintsUsed = 0;
+            state.quizAnswerDurations = [];
+            renderMapForCurrentMode();
+
+            state.quizPhase = 'countdown';
+            const cdOverlay = document.getElementById('quiz-countdown-overlay');
+            const cdNumEl = document.getElementById('quiz-countdown-number');
+            cdOverlay.classList.remove('hidden');
+
+            let count = 3;
+            function showCountdownStep(n) {
+                cdNumEl.textContent = n;
+                cdNumEl.classList.remove('countdown-pop-anim');
+                void cdNumEl.offsetWidth;
+                cdNumEl.classList.add('countdown-pop-anim');
+                sfx.playCountdownBeep(n);
+            }
+
+            showCountdownStep(count);
+            quizCountdownTimer = setInterval(() => {
+                count -= 1;
+                if (count >= 1) {
+                    showCountdownStep(count);
+                } else {
+                    clearInterval(quizCountdownTimer);
+                    quizCountdownTimer = null;
+                    cdOverlay.classList.add('hidden');
+                    beginCapitalQuizSession();
+                }
+            }, 900);
+        }
+
+        function beginCapitalQuizSession() {
+            state.quizPhase = 'playing';
+            state.quizSessionStartTime = performance.now();
+            document.getElementById('quiz-prompt-box').classList.remove('hidden');
+            loadNextCapitalQuestion();
+        }
+
+        function loadNextCapitalQuestion() {
+            if (quizTimerRAF) {
+                cancelAnimationFrame(quizTimerRAF);
+                quizTimerRAF = null;
+            }
+
+            if (state.quizCurrentIndex >= state.quizQueue.length) {
+                finishCapitalQuizSession();
+                return;
+            }
+
+            const currentId = state.quizQueue[state.quizCurrentIndex];
+            const info = state.countryData.get(currentId);
+            state.quizHintRevealedForCurrent = false;
+            state.quizQuestionStartTime = performance.now();
+
+            document.getElementById('quiz-progress-label').textContent =
+                `Question ${state.quizCurrentIndex + 1} / ${state.quizQueue.length}`;
+            document.getElementById('quiz-live-correct').textContent = state.quizCorrectCount;
+            document.getElementById('quiz-live-wrong').textContent = state.quizIncorrectCount;
+            document.getElementById('quiz-prompt-text').textContent = info.capital;
+
+            const hintBtn = document.getElementById('btn-quiz-hint');
+            const flagBox = document.getElementById('quiz-flag-hint-display');
+            hintBtn.classList.add('hidden');
+            flagBox.classList.add('hidden');
+            flagBox.innerHTML = '';
+
+            const timerBar = document.getElementById('quiz-timer-bar');
+            const timerText = document.getElementById('quiz-timer-seconds');
+            timerBar.style.width = '100%';
+            timerText.textContent = '20.0s';
+
+            const QUESTION_DURATION_MS = 20000;
+
+            function tickTimer(now) {
+                if (state.quizPhase !== 'playing' || !state.isQuizMode) return;
+                const elapsed = now - state.quizQuestionStartTime;
+                const remainingMs = Math.max(0, QUESTION_DURATION_MS - elapsed);
+                const remainingSec = remainingMs / 1000;
+
+                // Drain blue bar from right to left over 20 seconds
+                timerBar.style.width = `${(remainingMs / QUESTION_DURATION_MS) * 100}%`;
+                timerText.textContent = `${remainingSec.toFixed(1)}s`;
+
+                // Show '?' hint button once 10 seconds have passed (remaining <= 10.0s)
+                if (remainingSec <= 10.0 && !state.quizHintRevealedForCurrent) {
+                    hintBtn.classList.remove('hidden');
+                }
+
+                if (remainingMs <= 0) {
+                    // Time ran out -> mark current capital incorrect & skip to next
+                    resolveCapitalAnswer(null, true);
+                    return;
+                }
+
+                quizTimerRAF = requestAnimationFrame(tickTimer);
+            }
+
+            quizTimerRAF = requestAnimationFrame(tickTimer);
+        }
+
+        function resolveCapitalAnswer(clickedCountryId, timedOut = false) {
+            if (state.quizPhase !== 'playing') return;
+
+            const targetId = state.quizQueue[state.quizCurrentIndex];
+            const elapsedSec = Math.min(20, (performance.now() - state.quizQuestionStartTime) / 1000);
+            state.quizAnswerDurations.push(elapsedSec);
+
+            if (!timedOut && clickedCountryId === targetId) {
+                // Correct country clicked! Lights up green + plays World Clear chime
+                state.quizCorrectCount += 1;
+                state.quizResults.set(targetId, 'correct');
+
+                const pathEl = d3.select(`#country-${CSS.escape(targetId)}`);
+                pathEl.style('fill', '#22c55e');
+                const node = pathEl.node();
+                if (node) {
+                    node.classList.remove('country-pop');
+                    void node.offsetWidth;
+                    node.classList.add('country-pop');
+                }
+
+                sfx.playWorldClear();
+            } else {
+                // Incorrect country or timeout -> buzzes, removes target from current session as a miss, skips to next
+                state.quizIncorrectCount += 1;
+                state.quizResults.set(targetId, 'incorrect');
+
+                const targetPath = d3.select(`#country-${CSS.escape(targetId)}`);
+                targetPath.style('fill', '#ef4444');
+
+                sfx.playBuzz();
+            }
+
+            state.quizCurrentIndex += 1;
+            loadNextCapitalQuestion();
+        }
+
+        function finishCapitalQuizSession() {
+            stopQuizTimers();
+            state.quizPhase = 'summary';
+            document.getElementById('quiz-prompt-box').classList.add('hidden');
+
+            const totalElapsedSec = Math.max(0, (performance.now() - state.quizSessionStartTime) / 1000);
+            const mins = Math.floor(totalElapsedSec / 60);
+            const secs = Math.floor(totalElapsedSec % 60);
+            const avgSpeed = state.quizAnswerDurations.length > 0
+                ? (state.quizAnswerDurations.reduce((a, b) => a + b, 0) / state.quizAnswerDurations.length)
+                : 0;
+
+            document.getElementById('sum-correct').textContent = state.quizCorrectCount;
+            document.getElementById('sum-incorrect').textContent = state.quizIncorrectCount;
+            document.getElementById('sum-avg-speed').textContent = `${avgSpeed.toFixed(2)}s`;
+            document.getElementById('sum-hints').textContent = state.quizHintsUsed;
+            document.getElementById('sum-elapsed').textContent = `${mins}:${secs.toString().padStart(2, '0')}`;
+
+            sfx.playWorldClear();
+            document.getElementById('quiz-summary-modal').classList.remove('hidden');
+        }
+
+        // Switch seamlessly between Incremental Game Mode and Clean Sandbox Free Mode
+        function toggleTestMode() {
+            // If currently in Quiz Mode, clicking "Back to Game" exits Quiz Mode cleanly
+            if (state.isQuizMode) {
+                exitQuizMode();
+                return;
+            }
+
+            // Save current game progress first so nothing is ever lost
+            persistClickerSave();
+
+            state.isTestMode = !state.isTestMode;
+
+            const gameHeader = document.getElementById('game-header');
+            const gameFooter = document.getElementById('game-footer');
+            const testToolbar = document.getElementById('test-mode-toolbar');
+            const countryHud = document.getElementById('country-hud');
+            const btnLabel = document.getElementById('test-mode-label');
+            const btnIcon = document.getElementById('test-mode-icon');
+            const toggleBtn = document.getElementById('btn-toggle-test-mode');
+
+            if (state.isTestMode) {
+                // Pause all background drones & orbital lasers
+                stopAutoPainters();
+                effectsGroup.selectAll('*').remove();
+
+                // Hide Game GUI, show minimal Test Mode paintbrush bar
+                gameHeader.classList.add('hidden');
+                gameFooter.classList.add('hidden');
+                testToolbar.classList.remove('hidden');
+
+                // Reposition hover country card neatly to top-left
+                countryHud.classList.remove('top-48', 'sm:top-44', 'lg:top-36');
+                countryHud.classList.add('top-3');
+
+                btnIcon.textContent = '🎮';
+                btnLabel.textContent = 'Back to Game';
+                toggleBtn.classList.remove('text-sky-300', 'border-sky-400/35');
+                toggleBtn.classList.add('text-amber-300', 'border-amber-400/50');
+
+                syncTestToolUI();
+                renderMapForCurrentMode();
+                updateCountryCard(null);
+            } else {
+                // Restore Game GUI & resume background powerups
+                isDrawingStroke = false;
+                testToolbar.classList.add('hidden');
+                gameHeader.classList.remove('hidden');
+                gameFooter.classList.remove('hidden');
+
+                countryHud.classList.remove('top-3');
+                countryHud.classList.add('top-48', 'sm:top-44', 'lg:top-36');
+
+                btnIcon.textContent = '🎨';
+                btnLabel.textContent = 'Free Mode';
+                toggleBtn.classList.remove('text-amber-300', 'border-amber-400/50');
+                toggleBtn.classList.add('text-sky-300', 'border-sky-400/35');
+
+                syncTestToolUI();
+                renderMapForCurrentMode();
+                updateCountryCard(null);
+                updateStatsHUD();
+                restartAutoPainters();
+                showToast('🎮 Game progress restored!');
+            }
+        }
+
+        // Splash / Shockwave helper: colors N nearest countries around target country
+        function splashNearbyCountries(originId, count, bonusPerCountry) {
+            if (state.isTestMode || state.isQuizMode) return;
+            const origin = state.countryData.get(originId);
+            if (!origin || !origin.centroid) return;
+
+            const [ox, oy] = origin.centroid;
+            const candidates = [];
+
+            state.countryData.forEach((info, id) => {
+                if (id === originId || !info.centroid) return;
+                const dx = info.centroid[0] - ox;
+                const dy = info.centroid[1] - oy;
+                const distSq = dx * dx + dy * dy;
+                // Prioritize uncolored neighbors first
+                const uncoloredPriority = info.color ? 1 : 0;
+                candidates.push({ id, distSq, uncoloredPriority });
+            });
+
+            candidates.sort((a, b) => {
+                if (a.uncoloredPriority !== b.uncoloredPriority) {
+                    return a.uncoloredPriority - b.uncoloredPriority;
+                }
+                return a.distSq - b.distSq;
+            });
+
+            const targets = candidates.slice(0, count);
+            targets.forEach((t, idx) => {
+                setTimeout(() => {
+                    if (state.isResettingWorld || state.isTestMode || state.isQuizMode) return;
+                    paintCountryById(t.id, {
+                        points: bonusPerCountry,
+                        showPopup: idx < 4,
+                        playAudio: false,
+                        spawnRipple: idx < 2
+                    });
+                    checkMilestones();
+                    updateStatsHUD();
+                    persistClickerSave();
+                }, idx * 45);
+            });
+        }
+
+        // Full Map Clear -> Gray Reset Prestige Loop
+        function triggerWorldClearReset() {
+            if (state.isTestMode || state.isQuizMode) return;
+            state.isResettingWorld = true;
+            state.prestige += 1;
+            const prestigeBonus = 50 * state.prestige;
+            state.totalClicks += prestigeBonus;
+
+            sfx.playWorldClear();
+
+            const banner = document.getElementById('world-clear-banner');
+            document.getElementById('world-clear-sub').textContent =
+                `100% Colored! +${formatNumber(prestigeBonus)} Bonus • Prestige x${state.prestige} Active!`;
+            banner.classList.remove('hidden', 'world-clear-anim');
+            void banner.offsetWidth;
+            banner.classList.add('world-clear-anim');
+
+            setTimeout(() => {
+                state.countryData.forEach((info, id) => {
+                    info.color = null;
+                    if (!state.isTestMode) {
+                        const el = d3.select(`#country-${CSS.escape(id)}`);
+                        el.style('fill', null);
+                    }
+                });
+
+                state.isResettingWorld = false;
+                updateCountryCard(null);
+                checkMilestones();
+                updateStatsHUD();
+                persistClickerSave();
+                showToast(`🌍 Fresh Gray Globe! All clicks now earn Prestige x${state.prestige}!`);
+            }, 1300);
+
+            setTimeout(() => {
+                banner.classList.add('hidden');
+            }, 2500);
+        }
+
+        // Autonomous Paint Drones & Orbital Lasers
+        let droneTimer = null;
+        let laserTimer = null;
+
+        function stopAutoPainters() {
+            if (droneTimer) {
+                clearInterval(droneTimer);
+                droneTimer = null;
+            }
+            if (laserTimer) {
+                clearInterval(laserTimer);
+                laserTimer = null;
+            }
+        }
+
+        function getUncoloredCountryIds() {
+            const uncolored = [];
+            state.countryData.forEach((info, id) => {
+                if (!info.color) uncolored.push(id);
+            });
+            return uncolored;
+        }
+
+        function runAutoPaintStep(isLaser = false) {
+            if (state.isResettingWorld || state.isTestMode || state.isQuizMode) return;
+            const uncolored = getUncoloredCountryIds();
+            const pool = uncolored.length > 0 ? uncolored : Array.from(state.countryData.keys());
+            if (pool.length === 0) return;
+
+            const randomId = pool[Math.floor(Math.random() * pool.length)];
+            const active = getActiveStats();
+            const points = isLaser ? Math.max(2, Math.floor(active.clickValue * 0.6)) : Math.max(1, Math.floor(active.clickValue * 0.35));
+
+            const info = paintCountryById(randomId, {
+                points,
+                showPopup: true,
+                playAudio: false,
+                spawnRipple: isLaser
+            });
+
+            if (info && info.centroid) {
+                if (isLaser) {
+                    spawnOrbitalLaserBeam(info.centroid[0], info.centroid[1], info.color);
+                } else {
+                    spawnDroneFlight(info.centroid[0], info.centroid[1], info.color);
+                }
+            }
+
+            checkMilestones();
+            updateStatsHUD();
+            persistClickerSave();
+        }
+
+        function restartAutoPainters() {
+            stopAutoPainters();
+            if (state.isTestMode || state.isQuizMode) return;
+
+            const active = getActiveStats();
+            if (active.droneInterval > 0) {
+                droneTimer = setInterval(() => runAutoPaintStep(false), active.droneInterval);
+            }
+            if (active.laserInterval > 0) {
+                laserTimer = setInterval(() => runAutoPaintStep(true), active.laserInterval);
+            }
+        }
+
+        // --- 7. Load World Atlas TopoJSON & Render Countries ---
+        const WORLD_SOURCES = [
+            'https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json',
+            'https://unpkg.com/world-atlas@2/countries-110m.json'
+        ];
+
+        async function loadWorldMap() {
+            let topology = null;
+            for (const url of WORLD_SOURCES) {
+                try {
+                    const res = await fetch(url);
+                    if (res.ok) {
+                        topology = await res.json();
+                        break;
+                    }
+                } catch (err) {
+                    console.warn('Retrying world map source...', url);
+                }
+            }
+
+            if (!topology) {
+                document.getElementById('loading-overlay').innerHTML = `
+                    <div class="text-center p-6 max-w-sm">
+                        <p class="text-rose-400 font-bold text-base mb-2">Unable to load world map data</p>
+                        <p class="text-xs text-slate-400 mb-4">Please check your internet connection and reload the page.</p>
+                        <button onclick="location.reload()" class="px-4 py-2 rounded-xl bg-sky-500 text-white text-xs font-semibold">Retry</button>
+                    </div>
+                `;
+                return;
+            }
+
+            const countriesGeo = topojson.feature(topology, topology.objects.countries).features;
+
+            countriesGeo.forEach((feature, idx) => {
+                const rawId = feature.id !== undefined ? String(feature.id) : `unknown-${idx}`;
+                const uniqueId = `${rawId}-${idx}`;
+                const name = (feature.properties && feature.properties.name) ? feature.properties.name : `Territory #${idx + 1}`;
+                const alpha2 = getAlpha2Code(rawId);
+                const capital = getCapitalCity(rawId, name);
+                const centroid = pathGenerator.centroid(feature);
+
+                feature._uid = uniqueId;
+                feature._name = name;
+
+                state.countryData.set(uniqueId, {
+                    color: null,
+                    clicks: 0,
+                    name,
+                    capital,
+                    alpha2,
+                    centroid
+                });
+
+                state.countriesList.push({ id: uniqueId, name, alpha2, feature });
+            });
+
+            state.countriesList.sort((a, b) => a.name.localeCompare(b.name));
+
+            // Populate land clipPath so Free Brush stays strictly inside land masses
+            landClipPath.selectAll('path.land-clip-shape')
+                .data(countriesGeo)
+                .enter()
+                .append('path')
+                .attr('class', 'land-clip-shape')
+                .attr('d', pathGenerator);
+
+            // Create individual per-country clipPaths for Country Selecter boundary locking
+            countriesGeo.forEach(feature => {
+                defs.append('clipPath')
+                    .attr('id', `country-clip-${feature._uid}`)
+                    .append('path')
+                    .attr('class', 'single-country-clip-path')
+                    .datum(feature)
+                    .attr('d', pathGenerator);
+            });
+
+            countriesGroup.selectAll('path.country')
+                .data(countriesGeo)
+                .enter()
+                .append('path')
+                .attr('class', 'country')
+                .attr('id', d => `country-${d._uid}`)
+                .attr('d', pathGenerator)
+                .on('mouseenter', function(event, d) {
+                    updateCountryCard(d._uid);
+                })
+                .on('click', function(event, d) {
+                    if (event.defaultPrevented || state.isResettingWorld) return;
+                    event.stopPropagation();
+
+                    const id = d._uid;
+
+                    // --- Quiz Mode ---
+                    if (state.isQuizMode) {
+                        if (state.quizPhase === 'playing' && state.quizType === 'capital') {
+                            resolveCapitalAnswer(id, false);
+                        }
+                        return;
+                    }
+
+                    // --- Clean Sandbox Test Mode ---
+                    if (state.isTestMode) {
+                        // In Free Brush mode, drawing is handled smoothly by pointer move events
+                        if (state.testTool === 'freeBrush') return;
+
+                        // In Country Selecter mode, clicking a country locks painting to its borders
+                        if (state.testTool === 'countrySelector') {
+                            if (!state.lockedCountryId) {
+                                setLockedCountry(id);
+                                const info = state.countryData.get(id);
+                                showToast(`🔒 Locked onto ${info ? info.name : 'country'}! Paint strictly inside its borders.`);
+                            }
+                            return;
+                        }
+
+                        const newColor = state.testEraserActive ? null : state.testBrushColor;
+                        if (newColor) {
+                            state.testModeColors.set(id, newColor);
+                        } else {
+                            state.testModeColors.delete(id);
+                        }
+                        d3.select(this).style('fill', newColor);
+                        persistTestSandboxSave();
+                        updateCountryCard(id);
+                        return;
+                    }
+
+                    // --- Incremental Game Mode ---
+                    const active = getActiveStats();
+                    const [px, py] = d3.pointer(event, svg.node());
+
+                    paintCountryById(id, {
+                        points: active.clickValue,
+                        showPopup: true,
+                        playAudio: true,
+                        spawnRipple: true,
+                        pointerCoords: [px, py]
+                    });
+
+                    if (active.splashCount > 0) {
+                        splashNearbyCountries(id, active.splashCount, active.clickValue);
+                    }
+
+                    checkMilestones();
+                    updateStatsHUD();
+                    updateCountryCard(id);
+                    persistClickerSave();
+                });
+
+            // Populate border overlay paths (used when "Ignore Borders" is toggled ON so strokes render beneath borders)
+            bordersOverlayGroup.selectAll('path.country-border-overlay')
+                .data(countriesGeo)
+                .enter()
+                .append('path')
+                .attr('class', 'country-border-overlay')
+                .attr('d', pathGenerator);
+
+            // Restore any saved progress automatically from localStorage
+            loadSavedProgressFromStorage();
+            renderFreeBrushStrokes();
+
+            const loader = document.getElementById('loading-overlay');
+            if (loader) {
+                loader.classList.add('opacity-0');
+                setTimeout(() => loader.remove(), 500);
+            }
+            updateStatsHUD();
+        }
+
+        // --- 8. Controls, Brush Swatches, Search, Active Skills & Save/Export ---
+        const modeCycleBtn = document.getElementById('mode-cycle');
+        const modeBrushBtn = document.getElementById('mode-brush');
+        const brushPaletteBar = document.getElementById('brush-palette-bar');
+
+        function setMode(newMode) {
+            state.mode = newMode;
+            if (newMode === 'cycle') {
+                modeCycleBtn.className = 'btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-gradient-to-r from-sky-500 to-indigo-500 text-white shadow';
+                modeBrushBtn.className = 'btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-400 hover:text-white';
+                brushPaletteBar.classList.add('hidden');
+            } else {
+                modeBrushBtn.className = 'btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 bg-gradient-to-r from-pink-500 to-purple-500 text-white shadow';
+                modeCycleBtn.className = 'btn-tactile px-3 py-1.5 rounded-lg text-xs font-semibold flex items-center gap-1.5 text-slate-400 hover:text-white';
+                brushPaletteBar.classList.remove('hidden');
+            }
+        }
+
+        modeCycleBtn.addEventListener('click', () => {
+            setMode('cycle');
+            persistClickerSave();
+        });
+        modeBrushBtn.addEventListener('click', () => {
+            setMode('brush');
+            persistClickerSave();
+        });
+
+        // Build Curated Swatch Buttons (Game Brush Mode)
+        const swatchList = document.getElementById('swatch-list');
+        const customColorInput = document.getElementById('custom-color-input');
+
+        function initBrushPalette() {
+            swatchList.innerHTML = CURATED_SWATCHES.map(hex => {
+                const isSelected = hex === state.selectedBrushColor;
+                return `
+                    <button
+                        data-color="${hex}"
+                        class="swatch-btn w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 shrink-0 ${isSelected ? 'border-white scale-110 ring-2 ring-sky-400' : 'border-white/25'}"
+                        style="background-color: ${hex};"
+                        title="${hex}">
+                    </button>
+                `;
+            }).join('');
+        }
+
+        swatchList.addEventListener('click', (e) => {
+            const btn = e.target.closest('.swatch-btn');
+            if (!btn) return;
+            state.selectedBrushColor = btn.dataset.color;
+            initBrushPalette();
+            persistClickerSave();
+        });
+
+        customColorInput.addEventListener('input', (e) => {
+            state.selectedBrushColor = e.target.value;
+            document.getElementById('custom-color-preview').style.background = e.target.value;
+            initBrushPalette();
+            persistClickerSave();
+        });
+
+        // Sound Toggle
+        document.getElementById('btn-sound').addEventListener('click', () => {
+            sfx.enabled = !sfx.enabled;
+            document.getElementById('sound-icon').textContent = sfx.enabled ? '🔊' : '🔇';
+            if (sfx.enabled) sfx.playPop(5);
+            persistClickerSave();
+        });
+
+        // Background 5-Song Playlist Auto-Start on First User Gesture (Plays continuously in sequence)
+        function handleFirstUserGestureForMusic() {
+            if (bgMusic.autoStarted) return;
+            bgMusic.autoStarted = true;
+            bgMusic.start();
+        }
+        window.addEventListener('pointerdown', handleFirstUserGestureForMusic, { once: true });
+        window.addEventListener('keydown', handleFirstUserGestureForMusic, { once: true });
+
+        // Quiz Mode Menu & Controls
+        const quizSubmenu = document.getElementById('quiz-submenu');
+        document.getElementById('btn-toggle-quiz-menu').addEventListener('click', (e) => {
+            e.stopPropagation();
+            quizSubmenu.classList.toggle('hidden');
+        });
+
+        document.querySelectorAll('.quiz-option-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                e.stopPropagation();
+                const qType = btn.dataset.quiz;
+                enterQuizMode(qType);
+            });
+        });
+
+        document.getElementById('btn-quiz-start').addEventListener('click', startQuizCountdown);
+
+        document.getElementById('btn-quiz-hint').addEventListener('click', () => {
+            if (state.quizPhase !== 'playing' || state.quizHintRevealedForCurrent) return;
+            const currentId = state.quizQueue[state.quizCurrentIndex];
+            const info = state.countryData.get(currentId);
+            if (!info) return;
+
+            state.quizHintRevealedForCurrent = true;
+            state.quizHintsUsed += 1;
+
+            const hintBtn = document.getElementById('btn-quiz-hint');
+            const flagBox = document.getElementById('quiz-flag-hint-display');
+            hintBtn.classList.add('hidden');
+            flagBox.innerHTML = renderCountryFlagHTML(info.alpha2, 'w-10 h-7');
+            flagBox.classList.remove('hidden');
+            sfx.playPop(8);
+        });
+
+        document.getElementById('btn-quiz-play-again').addEventListener('click', () => {
+            enterQuizMode(state.quizType || 'capital');
+        });
+
+        document.getElementById('btn-quiz-exit-summary').addEventListener('click', exitQuizMode);
+
+        // Free Mode (Sandbox) Toggle & Tool Controls
+        document.getElementById('btn-toggle-test-mode').addEventListener('click', toggleTestMode);
+
+        document.getElementById('btn-test-country-fill').addEventListener('click', () => {
+            state.testTool = 'countryFill';
+            setLockedCountry(null);
+            syncTestToolUI();
+            showToast('🗺️ Country Fill: Click individual countries to color them');
+        });
+
+        document.getElementById('btn-test-free-brush').addEventListener('click', () => {
+            state.testTool = 'freeBrush';
+            setLockedCountry(null);
+            syncTestToolUI();
+            showToast('🎨 Free Brush: Paint freely inside land masses!');
+        });
+
+        document.getElementById('btn-test-country-selector').addEventListener('click', () => {
+            state.testTool = 'countrySelector';
+            setLockedCountry(null);
+            syncTestToolUI();
+            showToast('🎯 Country Selecter: Click a country to lock onto its boundaries!');
+        });
+
+        document.getElementById('btn-unlock-country').addEventListener('click', () => {
+            setLockedCountry(null);
+            showToast('🎯 Country unlocked! Click another country to select it.');
+        });
+
+        document.getElementById('btn-ignore-borders').addEventListener('click', () => {
+            state.ignoreBorders = !state.ignoreBorders;
+            syncTestToolUI();
+            showToast(state.ignoreBorders
+                ? '🔲 Ignore Borders ON: Paint flows beneath country borders'
+                : '🖌️ Ignore Borders OFF: Paint flows over country borders');
+        });
+
+        document.getElementById('test-brush-size').addEventListener('input', (e) => {
+            state.testBrushSize = Number(e.target.value) || 10;
+            document.getElementById('test-brush-size-label').textContent = state.testBrushSize;
+        });
+
+        // Test Mode Paintbrush Swatches, Eraser & Clear
+        const testSwatchList = document.getElementById('test-swatch-list');
+        const testCustomColorInput = document.getElementById('test-custom-color-input');
+        const btnTestEraser = document.getElementById('btn-test-eraser');
+
+        function initTestBrushPalette() {
+            testSwatchList.innerHTML = CURATED_SWATCHES.map(hex => {
+                const isSelected = !state.testEraserActive && hex === state.testBrushColor;
+                return `
+                    <button
+                        data-color="${hex}"
+                        class="test-swatch-btn w-6 h-6 rounded-full border-2 transition-transform hover:scale-110 shrink-0 ${isSelected ? 'border-white scale-110 ring-2 ring-sky-400' : 'border-white/25'}"
+                        style="background-color: ${hex};"
+                        title="${hex}">
+                    </button>
+                `;
+            }).join('');
+
+            if (state.testEraserActive) {
+                btnTestEraser.classList.add('bg-sky-500/30', 'text-white', 'border-sky-400');
+                btnTestEraser.classList.remove('bg-slate-800/90', 'text-slate-300', 'border-slate-600/60');
+            } else {
+                btnTestEraser.classList.remove('bg-sky-500/30', 'text-white', 'border-sky-400');
+                btnTestEraser.classList.add('bg-slate-800/90', 'text-slate-300', 'border-slate-600/60');
+            }
+        }
+
+        testSwatchList.addEventListener('click', (e) => {
+            const btn = e.target.closest('.test-swatch-btn');
+            if (!btn) return;
+            state.testEraserActive = false;
+            state.testBrushColor = btn.dataset.color;
+            initTestBrushPalette();
+        });
+
+        testCustomColorInput.addEventListener('input', (e) => {
+            state.testEraserActive = false;
+            state.testBrushColor = e.target.value;
+            document.getElementById('test-custom-color-preview').style.background = e.target.value;
+            initTestBrushPalette();
+        });
+
+        btnTestEraser.addEventListener('click', () => {
+            state.testEraserActive = !state.testEraserActive;
+            initTestBrushPalette();
+        });
+
+        function undoLastFreeBrushStroke() {
+            if (state.testFreeStrokes.length === 0) {
+                showToast('⚠️ Nothing to undo!');
+                return;
+            }
+            state.testFreeStrokes.pop();
+            renderFreeBrushStrokes();
+            persistTestSandboxSave();
+            showToast('↩️ Undid last brush stroke!');
+        }
+
+        document.getElementById('btn-test-undo').addEventListener('click', undoLastFreeBrushStroke);
+
+        window.addEventListener('keydown', (e) => {
+            if (state.isTestMode && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
+                e.preventDefault();
+                undoLastFreeBrushStroke();
+            }
+        });
+
+        // --- Independent "Reset progress" Logic for Game Mode & Test Mode ---
+        let pendingResetTarget = null; // 'game' | 'test'
+        const resetModal = document.getElementById('reset-confirm-modal');
+        const resetModalTitle = document.getElementById('reset-modal-title');
+        const resetModalDesc = document.getElementById('reset-modal-desc');
+
+        function openResetProgressModal(target) {
+            pendingResetTarget = target;
+            if (target === 'test') {
+                resetModalTitle.textContent = 'Reset Free Mode Progress?';
+                resetModalDesc.textContent = 'This will erase all Free Mode country colors and Free Brush strokes. Your main Game Mode clicks and abilities will stay completely untouched.';
+            } else {
+                resetModalTitle.textContent = 'Reset Game Progress?';
+                resetModalDesc.textContent = 'This will reset your clicks, score, prestige, unlocked abilities, and game map colors back to 0. Your Free Mode canvas will stay completely untouched.';
+            }
+            resetModal.classList.remove('hidden');
+        }
+
+        function closeResetProgressModal() {
+            pendingResetTarget = null;
+            resetModal.classList.add('hidden');
+        }
+
+        function executeResetGameProgress() {
+            stopAutoPainters();
+            effectsGroup.selectAll('*').remove();
+
+            state.totalClicks = 0;
+            state.prestige = 1;
+            state.unlockedTierIndex = -1;
+            state.infiniteScaleLevel = 0;
+            state.isResettingWorld = false;
+            state.meteorReady = true;
+            state.lastDroneCoords = null;
+
+            state.countryData.forEach((info, id) => {
+                info.color = null;
+                info.clicks = 0;
+                if (!state.isTestMode) {
+                    d3.select(`#country-${CSS.escape(id)}`).style('fill', null);
+                }
+            });
+
+            const prestigeBadge = document.getElementById('prestige-badge');
+            prestigeBadge.classList.add('hidden');
+            prestigeBadge.textContent = '★ Prestige x1';
+
+            renderPowerupBadges();
+            updateStatsHUD();
+            updateCountryCard(null);
+            clearHighlight();
+            persistClickerSave();
+            showToast('🔄 Normal game progress reset! (Free Mode untouched)');
+        }
+
+        function executeResetTestProgress() {
+            state.testModeColors.clear();
+            state.testFreeStrokes = [];
+            setLockedCountry(null);
+            renderFreeBrushStrokes();
+            persistTestSandboxSave();
+            if (state.isTestMode) {
+                renderMapForCurrentMode();
+            }
+            updateCountryCard(null);
+            showToast('🔄 Free Mode progress reset! (Main game untouched)');
+        }
+
+        document.getElementById('btn-test-reset-progress').addEventListener('click', () => {
+            openResetProgressModal('test');
+        });
+
+        document.getElementById('btn-game-reset-progress').addEventListener('click', () => {
+            openResetProgressModal('game');
+        });
+
+        document.getElementById('btn-cancel-reset').addEventListener('click', closeResetProgressModal);
+
+        document.getElementById('btn-confirm-reset').addEventListener('click', () => {
+            if (pendingResetTarget === 'test') {
+                executeResetTestProgress();
+            } else if (pendingResetTarget === 'game') {
+                executeResetGameProgress();
+            }
+            closeResetProgressModal();
+        });
+
+        // Manual Download Save File (.json) & Upload Save File (.json)
+        document.getElementById('btn-save-file').addEventListener('click', () => {
+            persistClickerSave();
+            const payload = buildSavePayload();
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `chromaworld_save_${Date.now()}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('💾 Downloaded ChromaWorld JSON save file!');
+        });
+
+        const inputLoadFile = document.getElementById('input-load-file');
+        document.getElementById('btn-load-file').addEventListener('click', () => {
+            inputLoadFile.click();
+        });
+
+        inputLoadFile.addEventListener('change', (e) => {
+            const file = e.target.files && e.target.files[0];
+            if (!file) return;
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+                try {
+                    const parsed = JSON.parse(ev.target.result);
+                    if (applyClickerSaveData(parsed)) {
+                        showToast('📂 Save file loaded successfully!');
+                    } else {
+                        showToast('⚠️ Invalid ChromaWorld save file.');
+                    }
+                } catch (err) {
+                    showToast('⚠️ Could not read JSON save file.');
+                }
+                inputLoadFile.value = '';
+            };
+            reader.readAsText(file);
+        });
+
+        // Zoom Controls
+        document.getElementById('btn-zoom-in').addEventListener('click', () => {
+            svg.transition().duration(300).call(zoom.scaleBy, 1.5);
+        });
+
+        document.getElementById('btn-zoom-out').addEventListener('click', () => {
+            svg.transition().duration(300).call(zoom.scaleBy, 0.67);
+        });
+
+        document.getElementById('btn-reset-view').addEventListener('click', () => {
+            svg.transition().duration(450).call(zoom.transform, d3.zoomIdentity);
+            clearHighlight();
+        });
+
+        // Active Skill: Meteor Paint Bomb (Unlocks at 10,000 score)
+        const btnMeteor = document.getElementById('btn-meteor-bomb');
+        const meteorLabel = document.getElementById('meteor-label');
+
+        btnMeteor.addEventListener('click', () => {
+            if (!state.meteorReady || state.isResettingWorld || state.isTestMode) return;
+            const pool = Array.from(state.countryData.keys());
+            if (pool.length === 0) return;
+
+            state.meteorReady = false;
+            btnMeteor.classList.add('opacity-50', 'cursor-not-allowed');
+
+            const centerId = pool[Math.floor(Math.random() * pool.length)];
+            const active = getActiveStats();
+
+            paintCountryById(centerId, {
+                points: active.clickValue * 2,
+                showPopup: true,
+                playAudio: true,
+                spawnRipple: true
+            });
+            splashNearbyCountries(centerId, 14, active.clickValue);
+
+            checkMilestones();
+            updateStatsHUD();
+            persistClickerSave();
+            showToast('☄️ METEOR PAINT BOMB! Regional color blast!');
+
+            let remaining = 8;
+            meteorLabel.textContent = `Recharging (${remaining}s)`;
+            const cdTimer = setInterval(() => {
+                remaining -= 1;
+                if (remaining <= 0) {
+                    clearInterval(cdTimer);
+                    state.meteorReady = true;
+                    btnMeteor.classList.remove('opacity-50', 'cursor-not-allowed');
+                    meteorLabel.textContent = 'Meteor Paint Bomb';
+                } else {
+                    meteorLabel.textContent = `Recharging (${remaining}s)`;
+                }
+            }, 1000);
+        });
+
+        // Clear / Reset Map Colors
+        document.getElementById('btn-clear').addEventListener('click', () => {
+            state.countryData.forEach((info, id) => {
+                info.color = null;
+                if (!state.isTestMode) {
+                    d3.select(`#country-${CSS.escape(id)}`).style('fill', null);
+                }
+            });
+            updateStatsHUD();
+            updateCountryCard(null);
+            clearHighlight();
+            persistClickerSave();
+            showToast('🧹 Map colors cleared to slate gray!');
+        });
+
+        // Export High-Res PNG Snapshot
+        document.getElementById('btn-export').addEventListener('click', () => {
+            const svgEl = document.getElementById('world-svg');
+            const clone = svgEl.cloneNode(true);
+            clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+            clone.setAttribute('width', width);
+            clone.setAttribute('height', height);
+            clone.setAttribute('viewBox', `0 0 ${width} ${height}`);
+            clone.removeAttribute('style');
+
+            // Reset any active zoom/pan transform on the cloned map layer so the full globe is framed cleanly
+            const clonedMapLayer = clone.querySelector('#map-layer');
+            if (clonedMapLayer) {
+                clonedMapLayer.removeAttribute('transform');
+            }
+
+            // Full-bleed dark space backdrop
+            const bgRect = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+            bgRect.setAttribute('x', '0');
+            bgRect.setAttribute('y', '0');
+            bgRect.setAttribute('width', width);
+            bgRect.setAttribute('height', height);
+            bgRect.setAttribute('fill', '#070d1f');
+            clone.insertBefore(bgRect, clone.firstChild);
+
+            // Explicitly inline CSS class styles so standalone SVG -> Image rasterization preserves every layer
+            const clonedOcean = clone.querySelector('.ocean-sphere');
+            if (clonedOcean) {
+                clonedOcean.setAttribute('fill', 'url(#oceanGradient)');
+            }
+
+            const clonedGraticule = clone.querySelector('.graticule');
+            if (clonedGraticule) {
+                clonedGraticule.setAttribute('fill', 'none');
+                clonedGraticule.setAttribute('stroke', 'rgba(148, 163, 184, 0.12)');
+                clonedGraticule.setAttribute('stroke-width', '0.5');
+            }
+
+            clone.querySelectorAll('.country').forEach(path => {
+                const id = path.id.replace('country-', '');
+                const col = state.isTestMode
+                    ? (state.testModeColors.get(id) || '#1e293b')
+                    : (state.countryData.get(id)?.color || '#1e293b');
+                path.removeAttribute('style');
+                path.setAttribute('fill', col);
+                path.setAttribute('stroke', '#091022');
+                path.setAttribute('stroke-width', '0.65');
+                path.setAttribute('stroke-linejoin', 'round');
+                path.setAttribute('stroke-linecap', 'round');
+            });
+
+            clone.querySelectorAll('.free-brush-stroke').forEach(el => {
+                if (el.tagName.toLowerCase() === 'path') {
+                    el.setAttribute('fill', 'none');
+                    el.setAttribute('stroke-linecap', 'round');
+                    el.setAttribute('stroke-linejoin', 'round');
+                }
+            });
+
+            clone.querySelectorAll('.country-border-overlay').forEach(path => {
+                path.removeAttribute('style');
+                path.setAttribute('fill', 'none');
+                path.setAttribute('stroke', '#091022');
+                path.setAttribute('stroke-width', '0.65');
+                path.setAttribute('stroke-linejoin', 'round');
+                path.setAttribute('stroke-linecap', 'round');
+            });
+
+            const effectsClone = clone.querySelector('#effects-layer');
+            if (effectsClone) effectsClone.remove();
+
+            const serializer = new XMLSerializer();
+            const svgString = serializer.serializeToString(clone);
+            const svgBlob = new Blob([svgString], { type: 'image/svg+xml;charset=utf-8' });
+            const url = URL.createObjectURL(svgBlob);
+
+            const img = new Image();
+            img.onload = function() {
+                const scaleFactor = 2;
+                const canvas = document.createElement('canvas');
+                canvas.width = Math.round(width * scaleFactor);
+                canvas.height = Math.round(height * scaleFactor);
+                const ctx = canvas.getContext('2d');
+                ctx.fillStyle = '#070d1f';
+                ctx.fillRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+                URL.revokeObjectURL(url);
+
+                const link = document.createElement('a');
+                link.download = `chromaworld-map-${Date.now()}.png`;
+                link.href = canvas.toDataURL('image/png');
+                link.click();
+                showToast('📸 Exported high-res full world map!');
+            };
+            img.onerror = function() {
+                URL.revokeObjectURL(url);
+                showToast('⚠️ Failed to render map snapshot.');
+            };
+            img.src = url;
+        });
+
+        // Country Search & Fly-To
+        const searchInput = document.getElementById('country-search');
+        const searchResults = document.getElementById('search-results');
+
+        function clearHighlight() {
+            if (state.highlightedId) {
+                d3.select(`#country-${CSS.escape(state.highlightedId)}`).classed('highlighted', false);
+                state.highlightedId = null;
+            }
+        }
+
+        function flyToCountry(item) {
+            clearHighlight();
+            state.highlightedId = item.id;
+            d3.select(`#country-${CSS.escape(item.id)}`).classed('highlighted', true);
+            updateCountryCard(item.id);
+
+            const bounds = pathGenerator.bounds(item.feature);
+            const dx = bounds[1][0] - bounds[0][0];
+            const dy = bounds[1][1] - bounds[0][1];
+            const x = (bounds[0][0] + bounds[1][0]) / 2;
+            const y = (bounds[0][1] + bounds[1][1]) / 2;
+
+            if (isNaN(x) || isNaN(y)) return;
+
+            const scale = Math.max(1.5, Math.min(8, 0.45 / Math.max(dx / width, dy / height)));
+            const translate = [width / 2 - scale * x, height / 2 - scale * y];
+
+            svg.transition()
+                .duration(650)
+                .call(zoom.transform, d3.zoomIdentity.translate(translate[0], translate[1]).scale(scale));
+
+            searchResults.classList.add('hidden');
+            searchInput.value = '';
+        }
+
+        searchInput.addEventListener('input', (e) => {
+            const q = e.target.value.trim().toLowerCase();
+            if (!q) {
+                searchResults.classList.add('hidden');
+                return;
+            }
+
+            const matches = state.countriesList
+                .filter(c => c.name.toLowerCase().includes(q))
+                .slice(0, 10);
+
+            if (matches.length === 0) {
+                searchResults.innerHTML = `<div class="px-3 py-2 text-xs text-slate-400">No matching country</div>`;
+            } else {
+                searchResults.innerHTML = matches.map(m => `
+                    <button data-id="${m.id}" class="search-item w-full text-left px-2.5 py-1.5 rounded-xl hover:bg-slate-800/90 text-xs text-slate-200 flex items-center gap-2 transition-colors">
+                        ${renderCountryFlagHTML(m.alpha2, 'w-5 h-3.5')}
+                        <span class="truncate">${m.name}</span>
+                    </button>
+                `).join('');
+            }
+            searchResults.classList.remove('hidden');
+        });
+
+        searchResults.addEventListener('click', (e) => {
+            const btn = e.target.closest('.search-item');
+            if (!btn) return;
+            const item = state.countriesList.find(c => c.id === btn.dataset.id);
+            if (item) flyToCountry(item);
+        });
+
+        document.addEventListener('click', (e) => {
+            if (!e.target.closest('#country-search') && !e.target.closest('#search-results')) {
+                searchResults.classList.add('hidden');
+            }
+            if (!e.target.closest('#btn-toggle-quiz-menu') && !e.target.closest('#quiz-submenu')) {
+                quizSubmenu.classList.add('hidden');
+            }
+        });
+
+        // Responsive Window Resize
+        window.addEventListener('resize', () => {
+            width = wrapper.clientWidth || window.innerWidth;
+            height = wrapper.clientHeight || window.innerHeight;
+            projection
+                .scale(Math.min(width / 5.4, height / 2.8))
+                .translate([width / 2, height / 2]);
+
+            oceanPath.attr('d', pathGenerator);
+            graticulePath.attr('d', pathGenerator);
+            landClipPath.selectAll('path.land-clip-shape').attr('d', pathGenerator);
+            defs.selectAll('path.single-country-clip-path').attr('d', pathGenerator);
+            countriesGroup.selectAll('path.country').attr('d', pathGenerator);
+            bordersOverlayGroup.selectAll('path.country-border-overlay').attr('d', pathGenerator);
+        });
+
+        // Boot palette swatches, initial HUD & load world geometry on window load
+        window.onload = function() {
+            initBrushPalette();
+            initTestBrushPalette();
+            renderPowerupBadges();
+            loadWorldMap();
+        };
+    </script>
+</body>
+</html>

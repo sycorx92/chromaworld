@@ -1,4 +1,4 @@
-# <img src="logo.png" alt="ChromaWorld Logo" width="120" /> ChromaWorld
+# <img src="logo.png" alt="ChromaWorld Logo" width="60" /> ChromaWorld
 
 ChromaWorld is an interactive world map coloring clicker, sandbox map builder, and geography quiz game built as a single-file web application. Click countries to build score multipliers and unlock powerups, switch into Free Mode to paint custom maps and export PNGs, or test your geography skills across Capital Quiz, Outline Quiz, and Flag Quiz.
 

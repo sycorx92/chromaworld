@@ -296,55 +296,59 @@
         <div class="glass-panel rounded-2xl px-3.5 py-2.5 flex flex-col gap-2 pointer-events-auto min-w-[240px] sm:min-w-[290px]">
             <div class="flex items-center justify-between gap-3">
                 <div class="flex items-center gap-2.5">
-                    <div class="w-11 h-11 rounded-xl bg-slate-950 border border-fuchsia-400/35 flex items-center justify-center shadow-lg shadow-purple-500/30 shrink-0 overflow-hidden relative">
-                        <!-- Realistic Satellite Earth Globe (Europe/Africa/Middle East/Asia) in Chrome Blue -> Purple -> Dark Pink -->
-                        <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="ChromaWorld Realistic Chrome Earth Logo">
+                    <div class="w-11 h-11 rounded-full bg-slate-950 flex items-center justify-center shadow-lg shadow-purple-500/35 shrink-0 overflow-hidden relative">
+                        <!-- Custom Cutout Chrome-Bezel Satellite Globe Emblem -->
+                        <svg viewBox="0 0 100 100" class="w-full h-full" xmlns="http://www.w3.org/2000/svg" aria-label="ChromaWorld Chrome Globe Logo">
                             <defs>
-                                <!-- Outer Atmospheric Chrome Glow -->
-                                <radialGradient id="earthAtmoGlow" cx="50%" cy="50%" r="50%">
-                                    <stop offset="72%" stop-color="#8b5cf6" stop-opacity="0" />
-                                    <stop offset="84%" stop-color="#38bdf8" stop-opacity="0.55" />
-                                    <stop offset="92%" stop-color="#c026d3" stop-opacity="0.35" />
-                                    <stop offset="100%" stop-color="#090d16" stop-opacity="0" />
-                                </radialGradient>
+                                <!-- Outer Metallic Chrome Bezel Ring Gradient -->
+                                <linearGradient id="chromeBezelOuter" x1="15%" y1="10%" x2="85%" y2="90%">
+                                    <stop offset="0%" stop-color="#f8fafc" />
+                                    <stop offset="18%" stop-color="#cbd5e1" />
+                                    <stop offset="36%" stop-color="#475569" />
+                                    <stop offset="52%" stop-color="#f1f5f9" />
+                                    <stop offset="70%" stop-color="#64748b" />
+                                    <stop offset="86%" stop-color="#e879f9" />
+                                    <stop offset="100%" stop-color="#334155" />
+                                </linearGradient>
+
+                                <!-- Inner Chrome Bezel Groove -->
+                                <linearGradient id="chromeBezelInner" x1="85%" y1="15%" x2="15%" y2="85%">
+                                    <stop offset="0%" stop-color="#e0f2fe" />
+                                    <stop offset="35%" stop-color="#334155" />
+                                    <stop offset="68%" stop-color="#e2e8f0" />
+                                    <stop offset="100%" stop-color="#4c1d95" />
+                                </linearGradient>
 
                                 <!-- Deep Satellite Ocean in Chrome Blue -> Royal Purple -> Dark Pink -->
                                 <linearGradient id="satOceanGrad" x1="12%" y1="10%" x2="88%" y2="90%">
-                                    <stop offset="0%" stop-color="#1d4ed8" />
-                                    <stop offset="35%" stop-color="#3730a3" />
-                                    <stop offset="70%" stop-color="#581c87" />
-                                    <stop offset="100%" stop-color="#4c0519" />
+                                    <stop offset="0%" stop-color="#38bdf8" />
+                                    <stop offset="32%" stop-color="#4338ca" />
+                                    <stop offset="68%" stop-color="#581c87" />
+                                    <stop offset="100%" stop-color="#500724" />
                                 </linearGradient>
 
-                                <!-- Illuminated Landmasses in Chrome Blue -> Lavender/Purple -> Dark Pink (No green or yellow) -->
+                                <!-- Illuminated Landmasses in Chrome Blue -> Lavender/Purple -> Dark Pink -->
                                 <linearGradient id="satLandGrad" x1="15%" y1="12%" x2="85%" y2="88%">
-                                    <stop offset="0%" stop-color="#7dd3fc" />
-                                    <stop offset="28%" stop-color="#818cf8" />
-                                    <stop offset="56%" stop-color="#c084fc" />
-                                    <stop offset="80%" stop-color="#e879f9" />
-                                    <stop offset="100%" stop-color="#9d174d" />
+                                    <stop offset="0%" stop-color="#bae6fd" />
+                                    <stop offset="28%" stop-color="#a5b4fc" />
+                                    <stop offset="56%" stop-color="#d8b4fe" />
+                                    <stop offset="80%" stop-color="#f0abfc" />
+                                    <stop offset="100%" stop-color="#be185d" />
                                 </linearGradient>
 
-                                <!-- Elevated Mountain / Desert Ridge Highlights (Pale Chrome Blue-Pink) -->
+                                <!-- Elevated Mountain / Desert Snow-White & Pale Pink Highlights -->
                                 <linearGradient id="satRidgeGrad" x1="20%" y1="15%" x2="80%" y2="85%">
-                                    <stop offset="0%" stop-color="#e0f2fe" stop-opacity="0.85" />
-                                    <stop offset="48%" stop-color="#f5d0fe" stop-opacity="0.7" />
-                                    <stop offset="100%" stop-color="#f472b6" stop-opacity="0.45" />
+                                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.92" />
+                                    <stop offset="50%" stop-color="#fae8ff" stop-opacity="0.82" />
+                                    <stop offset="100%" stop-color="#f472b6" stop-opacity="0.55" />
                                 </linearGradient>
 
                                 <!-- 3D Spherical Day-Night Terminator & Limb Shading -->
-                                <radialGradient id="satSphereShadow" cx="36%" cy="32%" r="64%">
-                                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16" />
-                                    <stop offset="55%" stop-color="#1e1b4b" stop-opacity="0.08" />
-                                    <stop offset="84%" stop-color="#090714" stop-opacity="0.62" />
-                                    <stop offset="100%" stop-color="#030208" stop-opacity="0.92" />
-                                </radialGradient>
-
-                                <!-- Atmospheric Rim Fresnel Highlight -->
-                                <radialGradient id="satRimFresnel" cx="50%" cy="50%" r="50%">
-                                    <stop offset="82%" stop-color="#38bdf8" stop-opacity="0" />
-                                    <stop offset="94%" stop-color="#93c5fd" stop-opacity="0.45" />
-                                    <stop offset="100%" stop-color="#f0abfc" stop-opacity="0.75" />
+                                <radialGradient id="satSphereShadow" cx="35%" cy="30%" r="65%">
+                                    <stop offset="0%" stop-color="#ffffff" stop-opacity="0.22" />
+                                    <stop offset="52%" stop-color="#1e1b4b" stop-opacity="0.06" />
+                                    <stop offset="82%" stop-color="#090714" stop-opacity="0.58" />
+                                    <stop offset="100%" stop-color="#030208" stop-opacity="0.9" />
                                 </radialGradient>
 
                                 <clipPath id="realisticEarthClip">
@@ -352,75 +356,58 @@
                                 </clipPath>
                             </defs>
 
-                            <!-- Subtle Space Starfield -->
-                            <g fill="#e0f2fe" opacity="0.75">
-                                <circle cx="11" cy="14" r="0.7" />
-                                <circle cx="87" cy="12" r="0.8" />
-                                <circle cx="91" cy="34" r="0.5" />
-                                <circle cx="9" cy="78" r="0.7" />
-                                <circle cx="88" cy="86" r="0.8" />
-                                <circle cx="22" cy="91" r="0.5" />
-                                <circle cx="77" cy="8" r="0.5" />
-                            </g>
-
-                            <!-- Outer Atmospheric Glow -->
-                            <circle cx="50" cy="50" r="48.5" fill="url(#earthAtmoGlow)" />
+                            <!-- Clean Circular Cutout Chrome Bezel Frame (Zero Background) -->
+                            <circle cx="50" cy="50" r="49" fill="url(#chromeBezelOuter)" />
+                            <circle cx="50" cy="50" r="45.2" fill="url(#chromeBezelInner)" />
+                            <circle cx="50" cy="50" r="42.4" fill="#090d16" />
 
                             <!-- Main Realistic Globe -->
                             <g clip-path="url(#realisticEarthClip)">
                                 <!-- Chrome Blue-Purple-Dark Pink Ocean -->
                                 <circle cx="50" cy="50" r="41" fill="url(#satOceanGrad)" />
 
-                                <!-- Realistic Continents Matching Reference Orientation (Europe, Africa, Arabian Peninsula, Asia, India) -->
+                                <!-- Realistic Continents (Europe, Africa, Arabian Peninsula, Asia, India) -->
                                 <g fill="url(#satLandGrad)">
-                                    <!-- Scandinavia & Northern Europe -->
                                     <path d="M 38 14 C 42 11, 49 11, 53 14 C 50 18, 46 21, 42 22 C 40 20, 39 17, 38 14 Z" />
-                                    <!-- UK & Ireland -->
                                     <path d="M 29 22 C 31 20, 33 21, 33 24 C 31 25, 29 24, 29 22 Z" />
-                                    <!-- Mainland Europe & Russia -->
                                     <path d="M 27 32 C 29 27, 35 24, 42 23 C 50 20, 62 17, 75 20 C 83 22, 88 28, 90 35 C 84 38, 76 37, 68 36 C 61 36, 56 34, 51 35 C 47 37, 44 37, 41 35 C 37 36, 33 35, 30 36 C 28 35, 27 34, 27 32 Z" />
-                                    <!-- Italy & Greece Peninsulas -->
                                     <path d="M 41 34 L 44 38 L 43 39 L 39 35 Z M 47 35 L 49 39 L 47 40 L 45 36 Z" />
-
-                                    <!-- Africa (Sahara, Horn of Africa, Central & Southern Africa) -->
                                     <path d="M 25 40 C 31 38, 39 38, 46 41 C 48 45, 50 50, 54 53 C 58 55, 61 55, 62 57 C 58 61, 53 64, 51 69 C 49 75, 47 82, 43 85 C 39 85, 37 79, 36 73 C 35 67, 34 62, 29 60 C 23 59, 19 54, 19 48 C 19 43, 22 41, 25 40 Z" />
-                                    <!-- Madagascar -->
                                     <path d="M 55 72 C 57 70, 58 72, 57 76 C 56 78, 54 76, 55 72 Z" />
-
-                                    <!-- Arabian Peninsula & Middle East -->
                                     <path d="M 48 41 C 53 40, 58 41, 62 45 C 65 48, 66 51, 63 54 C 59 56, 54 54, 51 50 C 49 47, 48 44, 48 41 Z" />
-
-                                    <!-- Central Asia, Iran, Himalayas & India -->
                                     <path d="M 56 35 C 65 34, 76 34, 86 38 C 89 44, 87 51, 82 55 C 78 55, 76 52, 74 55 C 72 60, 70 64, 68 63 C 66 59, 65 53, 62 48 C 59 44, 56 39, 56 35 Z" />
                                 </g>
 
-                                <!-- Topographic Mountain & Desert Texture Details (Sahara, Arabia, Alps, Himalayas) -->
-                                <g fill="url(#satRidgeGrad)" opacity="0.65">
+                                <!-- Topographic Mountain & Desert Highlights -->
+                                <g fill="url(#satRidgeGrad)" opacity="0.78">
                                     <path d="M 23 44 C 30 42, 40 43, 46 47 C 44 52, 35 54, 26 52 C 21 50, 20 46, 23 44 Z" />
                                     <path d="M 51 44 C 55 43, 60 46, 62 50 C 59 53, 54 51, 51 44 Z" />
                                     <path d="M 63 39 C 70 38, 79 40, 83 45 C 78 48, 69 47, 63 39 Z" />
                                     <path d="M 38 72 C 42 70, 46 73, 45 79 C 42 82, 39 78, 38 72 Z" />
                                 </g>
 
-                                <!-- Realistic Swirling Atmospheric Cloud Wisps (Soft Chrome Blue-White-Pink Tint) -->
-                                <g fill="none" stroke="#f5d0fe" stroke-linecap="round" opacity="0.48">
-                                    <!-- Polar ice/cloud cap -->
-                                    <path d="M 34 11 Q 50 14 66 11" stroke-width="2.4" stroke="#e0f2fe" opacity="0.65" />
-                                    <!-- North Atlantic cyclone swirl -->
-                                    <path d="M 14 27 Q 23 21 31 27 T 22 34" stroke-width="1.4" />
-                                    <!-- Mediterranean / Europe cloud band -->
-                                    <path d="M 33 32 Q 46 29 58 33" stroke-width="1.1" />
-                                    <!-- Equatorial & Indian Ocean cloud streaks -->
-                                    <path d="M 18 56 Q 31 58 43 55" stroke-width="1.3" />
-                                    <path d="M 59 61 Q 71 57 82 63" stroke-width="1.5" />
-                                    <path d="M 64 68 Q 75 66 84 71" stroke-width="1.1" />
-                                    <!-- Southern Ocean cloud swirl -->
-                                    <path d="M 24 81 Q 44 86 67 80" stroke-width="1.6" />
+                                <!-- Delicate Latitude / Longitude Chrome Meridian Grid Lines -->
+                                <g fill="none" stroke="#e2e8f0" stroke-width="0.6" opacity="0.45">
+                                    <ellipse cx="50" cy="50" rx="13" ry="41" />
+                                    <ellipse cx="50" cy="50" rx="28" ry="41" />
+                                    <line x1="50" y1="9" x2="50" y2="91" />
+                                    <line x1="9" y1="50" x2="91" y2="50" />
+                                    <path d="M 12 33 Q 50 37 88 33" />
+                                    <path d="M 12 67 Q 50 63 88 67" />
+                                    <path d="M 22 18 Q 50 22 78 18" />
+                                    <path d="M 22 82 Q 50 78 78 82" />
                                 </g>
 
-                                <!-- Spherical 3D Shadow & Atmospheric Fresnel Rim -->
+                                <!-- Swirling Cloud Wisps -->
+                                <g fill="none" stroke="#ffffff" stroke-linecap="round" opacity="0.52">
+                                    <path d="M 14 27 Q 23 21 31 27 T 22 34" stroke-width="1.3" />
+                                    <path d="M 18 56 Q 31 58 43 55" stroke-width="1.2" />
+                                    <path d="M 59 61 Q 71 57 82 63" stroke-width="1.4" />
+                                    <path d="M 24 81 Q 44 86 67 80" stroke-width="1.5" />
+                                </g>
+
+                                <!-- Spherical 3D Shadow -->
                                 <circle cx="50" cy="50" r="41" fill="url(#satSphereShadow)" />
-                                <circle cx="50" cy="50" r="41" fill="url(#satRimFresnel)" />
                             </g>
                         </svg>
                     </div>
